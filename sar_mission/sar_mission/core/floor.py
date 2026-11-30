@@ -2,6 +2,8 @@
 
 Camera optical frame (ZED, 'RDF'): x right, y down, z forward.
 Floor plane: n . p + d = 0 with n pointing UP (so height above floor h = n . p + d).
+floor_mode "fixed" (fixed_floor_plane) skips the fit: on glossy floors the depth is mostly
+reflections and the fit locks onto a wrong plane.
 Why fit the floor every frame instead of using a fixed camera height: the car pitches when it
 accelerates and brakes, and a fixed height would turn the far floor into a wall of 'obstacles'.
 The minimum obstacle height grows with range because stereo depth noise grows with range.
@@ -75,6 +77,26 @@ def fit_floor(pts, cam_height=0.25, prior_normal=(0.0, -1.0, 0.0), iters=60, inl
     if np.dot(n, prior) < 0:
         n, d = -n, -d
     return n, d, best[0] / float(cand.shape[0])
+
+
+def fixed_floor_plane(cam_height, pitch_deg=0.0, roll_deg=0.0):
+    """Floor plane from the measured camera pose, no fit (glossy floors defeat the fit).
+
+    pitch_deg: same sign as /sar/floor 'pitch_deg' and REP-103: NEGATIVE = nose UP.
+    roll_deg: REP-103: POSITIVE = right side DOWN. tools/imu_tilt.py prints both.
+    Returns (n, d) in the optical frame, n pointing up, d = camera height.
+    """
+    b, r = math.radians(pitch_deg), math.radians(roll_deg)
+    n = np.array([-math.sin(r) * math.cos(b), -math.cos(r) * math.cos(b), -math.sin(b)])
+    return n, float(cam_height)
+
+
+def plane_support(pts, n, d, tol=0.025, max_range=3.0):
+    """Diagnostic: fraction of points below the camera within 3 m that lie within tol of the plane."""
+    sel = pts[(pts[:, 1] > 0.0) & (pts[:, 2] < max_range)]
+    if sel.shape[0] == 0:
+        return 0.0
+    return float(np.count_nonzero(np.abs(sel @ n + d) < tol)) / sel.shape[0]
 
 
 def ground_axes(n):

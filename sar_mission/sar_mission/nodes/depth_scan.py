@@ -17,7 +17,8 @@ from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, Image, LaserScan
 from std_msgs.msg import String
 
-from ..core.floor import depth_to_points, fit_floor, missing_depth_fraction, pseudo_scan
+from ..core.floor import (depth_to_points, fit_floor, fixed_floor_plane, missing_depth_fraction,
+                          plane_support, pseudo_scan)
 from . import ros_utils as U
 
 
@@ -37,8 +38,14 @@ class DepthScan(Node):
         self.scan_frame = U.param(self, 'scan_frame', 'zed_left_camera_frame')
         self.min_period = 1.0 / float(U.param(self, 'max_rate', 10.0))
         self.ema = float(U.param(self, 'floor_smoothing', 0.5))
+        # "fixed": floor from camera_height + camera_pitch_deg/roll_deg (tools/imu_tilt.py); "fit": RANSAC
+        self.floor_mode = str(U.param(self, 'floor_mode', 'fit')).lower()
+        self.pitch = float(U.param(self, 'camera_pitch_deg', 0.0))
+        self.roll = float(U.param(self, 'camera_roll_deg', 0.0))
         self.K = None
         self.plane = None
+        if self.floor_mode == 'fixed':
+            self.plane = fixed_floor_plane(self.cam_height, self.pitch, self.roll)
         self.last = 0.0
         self.fail = 0
         self.rng = np.random.RandomState(0)
@@ -48,7 +55,8 @@ class DepthScan(Node):
                                  self.on_depth, U.SENSOR_QOS)
         self.scan_pub = self.create_publisher(LaserScan, '/sar/scan', U.SENSOR_QOS)
         self.floor_pub = self.create_publisher(String, '/sar/floor', U.RELIABLE_QOS)
-        self.get_logger().info('depth_scan ready (camera height prior %.2f m)' % self.cam_height)
+        self.get_logger().info('depth_scan ready: floor_mode %s, camera height %.2f m, pitch %.1f deg, roll %.1f deg'
+                               % (self.floor_mode, self.cam_height, self.pitch, self.roll))
 
     def on_info(self, msg):
         self.K = U.intrinsics(msg)
@@ -61,8 +69,10 @@ class DepthScan(Node):
         depth = U.image_to_numpy(msg)
         fx, fy, cx, cy = self.K
         pts, _, missing, grid_uv = depth_to_points(depth, fx, fy, cx, cy, self.step, self.range_max)
-        fit = fit_floor(pts, cam_height=self.cam_height, rng=self.rng)
-        if fit is not None:
+        fit = None if self.floor_mode == 'fixed' else fit_floor(pts, cam_height=self.cam_height, rng=self.rng)
+        if self.floor_mode == 'fixed':
+            frac = plane_support(pts, *self.plane)
+        elif fit is not None:
             n, d, frac = fit
             if self.plane is None:
                 self.plane = (n, d)
@@ -96,7 +106,8 @@ class DepthScan(Node):
         scan.range_max = float(self.range_max)
         scan.ranges = [float(r) if np.isfinite(r) else float('inf') for r in ranges]
         self.scan_pub.publish(scan)
-        self.floor_pub.publish(U.json_msg({'frame': msg.header.frame_id, 'n': [float(v) for v in n],
+        self.floor_pub.publish(U.json_msg({'frame': msg.header.frame_id, 'mode': self.floor_mode,
+                                           'n': [float(v) for v in n],
                                            'd': float(d), 'inliers': float(frac),
                                            'pitch_deg': math.degrees(math.asin(max(-1.0, min(1.0, -n[2]))))}))
 

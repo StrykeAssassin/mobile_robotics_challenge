@@ -26,7 +26,10 @@ depth_scan:
     depth_topic: "/zed/zed_node/depth/depth_registered"
     camera_info_topic: "/zed/zed_node/depth/camera_info"
     scan_frame: "zed_left_camera_frame"
-    camera_height: 0.25         # MEASURE: lens centre above the floor
+    camera_height: 0.13         # MEASURE: lens centre above the floor
+    floor_mode: "fixed"         # glossy tiles: the RANSAC fit locks onto reflections ("fit" = old behaviour)
+    camera_pitch_deg: -5.6      # tools/imu_tilt.py --write sets these. NEGATIVE = nose UP
+    camera_roll_deg: -0.4       # POSITIVE = right side DOWN
     pixel_step: 4
     min_height: 0.03            # obstacle threshold above the fitted floor, + 1 cm per metre
     min_height_per_m: 0.01
@@ -171,7 +174,7 @@ board_detector:
     depth_topic: "/zed/zed_node/depth/depth_registered"
     depth_info_topic: "/zed/zed_node/depth/camera_info"
     card_height: 0.42           # MEASURE: card board height (m)
-    camera_height: 0.25         # MEASURE: lens centre above the floor (same as depth_scan)
+    camera_height: 0.13         # MEASURE: lens centre above the floor (same as depth_scan)
     rgb_info_topic: "/zed/zed_node/rgb/camera_info"
     model_path: "~/sar_models/detector.onnx"
     classifier_path: "~/sar_models/classifier.onnx"
