@@ -2,58 +2,33 @@
 # Start the run with the car on a taped start mark (start_corner), squared to the arena edge:
 # then the map's origin is that start pose and arena coordinates line up with it.
 
-/**:
-  ros__parameters:
-    arena_size: 20.0
-    search_min: 5.0
-    search_max: 15.0
-    start_corner: "SW"
-    start_heading: "edge"
-    start_inset: 1.5
-    odom_frame: "odom"
-    odom_topic: "/zed/zed_node/odom"
-    scan_topic: "/sar/scan"
-
-depth_scan:
-  ros__parameters:
-    depth_topic: "/zed/zed_node/depth/depth_registered"
-    camera_info_topic: "/zed/zed_node/depth/camera_info"
-    scan_frame: "zed_left_camera_frame"
-    camera_height: 0.13         # MEASURE: lens centre above the floor
-    floor_mode: "fixed"
-    camera_pitch_deg: -5.6
-    camera_roll_deg: -0.4
-    max_rate: 10.0
+# mapping.launch.py loads config/car.yaml FIRST, then this file. So the arena (arena_size,
+# start_inset), the camera (camera_height, floor_mode, camera_pitch_deg, camera_roll_deg), depth_scan
+# and the car (turn_radius, steering_mode, slow_linear, lock_angular, reverse_allowed, reverse_time,
+# reverse_patience, stop_dist, min_free, min_need) all come from car.yaml: measure and set them there only.
 
 auto_mapper:
   ros__parameters:
     cmd_topic: "/cmd_vel"
-    phases: ["ring", "ring", "lanes_x", "lanes_y", "ring_rev", "frontiers"]
-    ring_inset: 2.5             # loop through the middle of the buffer corridor
+    phases: ["ring", "ring", "ring_rev", "frontiers"]   # small court: no lanes (their U-turns hit the walls)
+    ring_inset: 1.5             # loop 1.5 m from the walls (as the mission's ring)
     n_lanes: 0                  # 0 = auto: 3 lanes if the U-turn fits (turn radius <= ~1.5 m), else 2
     # --- slowness: "slow" is already the car's lowest throttle, so we stop often instead ---
-    slow_linear: 0.3            # 0.1 < x <= 0.6 = slow (W3 manual)
     pause_every: 1.5            # m between stop-and-look pauses (smaller = slower, more detail)
     pause_time: 1.5             # s stopped each time
     steer_change_pause: 0.8     # s stopped before every steering change (turns start from standstill)
     duty_on: 1.0                # throttle pulsing: 1.0 = off. Try 0.7 only if the car runs smoothly
     duty_turn: 1.0
     duty_period: 3.0
-    # --- car (it's wonky: these margins cover it) ---
-    steering_mode: "three_value"
-    turn_radius: 1.65           # MEASURE: average of left and right
-    turn_radius_left: 0.0       # MEASURE if left and right lock differ a lot (0 = use turn_radius)
-    turn_radius_right: 0.0
+    # --- car (it's wonky: these margins cover it; turn radius etc. come from car.yaml) ---
     radius_spread: 0.25         # turns are planned to be safe even if 25% tighter or wider
     steer_hold: 0.5             # s: minimum time between steering changes
     wp_tolerance: 1.0
-    reverse_allowed: false      # MEASURE: true once the car is seen to reverse (Part C)
     reverse_linear: -0.3        # reverse speed sent when boxed in (1.5 s at a time)
     reverse_double_tap: false   # true if the car only reverses after a brake tap (reverse, stop, reverse)
-    lock_angular: 0.15
-    clearance: 0.4              # a bit wider than in the mission: no rush while mapping
-    inflation: 0.45
-    fence_margin: 0.8
+    clearance: 0.3              # same as the mission (0.4 left no way past the obstacles)
+    inflation: 0.3
+    fence_margin: 0.3           # the walls are real: keep 0.3 m off them
     # --- stopping ---
     coverage_goal: 0.97
     max_time: 2700.0            # s (45 min); stop earlier any time with /sar/mapper_enable false

@@ -9,6 +9,9 @@
 Useful switches:
   detector:=false   run without the YOLO node (e.g. obstacle tests only)
   mission:=false    everything except mission_manager (publish /sar/route yourself for tests)
+  test_mode:=true   short practice run: same code, but the search ends at 40 s, the exit is forced at
+                    60 s and the car stops at 90 s after it first moves (the real run caps at 590 s)
+  bag:=false        don't record (default: a small rosbag to ~/bags/mission_<MMDD_HHMMSS>, no images)
 
 Known-map mode (KNOWN_MAP.md): give the saved course map, and ideally the tape measurements:
   ros2 launch sar_mission car.launch.py start_corner:=NE \
@@ -17,14 +20,21 @@ Known-map mode (KNOWN_MAP.md): give the saved course map, and ideally the tape m
   node to the corrected frame sar_map / topic /sar/odom. Leave prior_map empty for the old behaviour.
 """
 import os
+import time
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+
+
+# Small topics only (no images): enough to replay what the car saw and did (tools/bag_report.py)
+BAG_TOPICS = ['/zed/zed_node/odom', '/zed/zed_node/imu/data', '/tf', '/tf_static', '/sar/scan', '/sar/floor',
+              '/sar/grid', '/sar/path', '/sar/route', '/sar/state', '/sar/driver_status', '/sar/targets',
+              '/sar/detections', '/sar/exit', '/cmd_vel']
 
 
 def _nodes(context):
@@ -34,6 +44,9 @@ def _nodes(context):
     prior = os.path.expanduser(LaunchConfiguration('prior_map').perform(context))
     course = os.path.expanduser(LaunchConfiguration('course_file').perform(context))
     over = {'start_corner': corner, 'course_file': course}
+    if LaunchConfiguration('test_mode').perform(context).lower() in ('true', '1', 'yes'):
+        # practice run with a hard time cap (seconds from the first move): search, exit, stop
+        over.update({'lanes_end': 30.0, 'ring_end': 40.0, 'forced_exit': 60.0, 'estop': 90.0})
     known = bool(prior)
     if known:
         over.update({'prior_map': prior, 'odom_topic': '/sar/odom', 'odom_frame': 'sar_map'})
@@ -64,7 +77,13 @@ def generate_launch_description():
         DeclareLaunchArgument('launch_zed', default_value='false'),
         DeclareLaunchArgument('prior_map', default_value='', description='saved course map .yaml (known-map mode)'),
         DeclareLaunchArgument('course_file', default_value='', description='course_measurements.yaml'),
+        DeclareLaunchArgument('test_mode', default_value='false', description='short run: car stops 90 s after it first moves'),
+        DeclareLaunchArgument('bag', default_value='true', description='record a small rosbag of the run'),
         OpaqueFunction(function=_nodes),
+        # a new folder every run (ros2 bag refuses an existing one): ~/bags/mission_<MMDD_HHMMSS>
+        ExecuteProcess(cmd=['ros2', 'bag', 'record', '-o',
+                            os.path.expanduser('~/bags/mission_' + time.strftime('%m%d_%H%M%S'))] + BAG_TOPICS,
+                       output='screen', condition=IfCondition(LaunchConfiguration('bag'))),
     ]
     try:
         zed = get_package_share_directory('zed_wrapper')

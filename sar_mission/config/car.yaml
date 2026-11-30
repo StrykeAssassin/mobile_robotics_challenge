@@ -4,15 +4,40 @@
 
 /**:
   ros__parameters:
-    # ---- arena (scoring sheet 27 Nov: ~10 x 7 m, walls, 1.5 x 1.5 m corner zones) ----
-    # arena frame: origin SW corner, x east along the 10 m wall, y north. If the court is the other
+    # ---- arena: the squash court (TA, 30 Nov: 9.72 x 6.38 m inner wall to wall; 1.5 x 1.5 m corner zones) ----
+    # arena frame: origin SW corner, x east along the 9.72 m wall, y north. If the court is the other
     # way round on the day, keep x along the LONG wall and pick the start corner to match.
-    arena_size: [10.0, 7.0]     # MEASURE on the day (x = long side)
+    arena_size: [9.72, 6.38]    # MEASURE on the day to confirm (x = long side)
     zone_size: 1.5
     start_corner: "SW"          # SW / SE / NE / NW: set per run (start_corner:=... on the launch line)
     start_heading: "edge"       # along the long wall, into the arena; or "diagonal", or degrees (the
                                 # judges give the heading: TA question)
     start_inset: 0.75           # car at the centre of the 1.5 x 1.5 m start zone
+    # ---- camera on the car: the ONE place for these (depth_scan, board_detector, and
+    # mapping.launch.py, which loads this file before mapping.yaml) ----
+    camera_height: 0.13         # MEASURE: lens centre above the floor
+    floor_mode: "fixed"         # glossy floors: the RANSAC fit locks onto reflections ("fit" = old behaviour)
+    camera_pitch_deg: -5.6      # tools/imu_tilt.py --write sets these. NEGATIVE = nose UP
+    camera_roll_deg: -0.4       # POSITIVE = right side DOWN
+    # ---- the car: the ONE place for these (local_driver in the mission, auto_mapper when mapping) ----
+    steering_mode: "three_value"   # MEASURE: "proportional" if the servo turns in proportion to angular.z
+    turn_radius: 1.65              # MEASURE: full-lock turn radius at slow speed
+    turn_radius_left: 0.0          # MEASURE if left/right differ (0 = use turn_radius)
+    turn_radius_right: 0.0
+    lock_angular: 0.15             # inside the manual's left/right bands (+-0.2 is NOT left)
+    slow_linear: 0.3               # 0.1 < x <= 0.6 = slow (W3 manual); the car does ~0.45 m/s on it
+    reverse_allowed: false         # 30 Nov bags: 6 of 80 reverse commands moved the car back > 5 cm.
+                                   # true only after a clean test (held >= 3 s, nobody touching the car)
+    reverse_time: 1.5              # s per reverse when boxed in (only if reverse_allowed)
+    reverse_patience: 1.5          # s a reverse may show no motion before it's given up. The car needs ~1 s
+                                   # to respond (30 Nov bags); set to the measured reverse delay + 0.5 s
+                                   # (tools/response_test.py reverse)
+    # The car starts ~1 s after a go command and rolls 0.4-0.5 m (up to ~1 m) after a stop command
+    # (30 Nov bags, tools/bag_report.py). Wider stop margins (0.8 / 0.9 / 1.5) were tried in the offline
+    # sim with that lag: worse (72 vs 96 points, 2/6 vs 6/6 exits), the car hesitates and boxes itself in.
+    stop_dist: 0.45                # hard stop when the raw front sector is this close (m)
+    min_free: 0.6                  # every arc blocked closer than this = "blocked" (m)
+    min_need: 1.2                  # never drive unless an arc is clear this far (m)
     # ---- topics / frames ----
     odom_frame: "odom"          # known-map mode: car.launch.py switches these to sar_map, /sar/odom
     odom_topic: "/zed/zed_node/odom"
@@ -26,10 +51,6 @@ depth_scan:
     depth_topic: "/zed/zed_node/depth/depth_registered"
     camera_info_topic: "/zed/zed_node/depth/camera_info"
     scan_frame: "zed_left_camera_frame"
-    camera_height: 0.13         # MEASURE: lens centre above the floor
-    floor_mode: "fixed"         # glossy tiles: the RANSAC fit locks onto reflections ("fit" = old behaviour)
-    camera_pitch_deg: -5.6      # tools/imu_tilt.py --write sets these. NEGATIVE = nose UP
-    camera_roll_deg: -0.4       # POSITIVE = right side DOWN
     pixel_step: 4
     min_height: 0.03            # obstacle threshold above the fitted floor, + 1 cm per metre
     min_height_per_m: 0.01
@@ -47,15 +68,10 @@ path_planner:
 local_driver:
   ros__parameters:
     cmd_topic: "/cmd_vel"
-    steering_mode: "three_value"   # MEASURE: "proportional" if the servo turns in proportion to angular.z
-    turn_radius: 1.65              # MEASURE: full-lock turn radius at slow speed
-    turn_radius_left: 0.0          # MEASURE if left/right differ (0 = use turn_radius)
-    turn_radius_right: 0.0
     radius_spread: 0.25            # wonky car: arcs must be clear for radii 25% tighter or wider
     steer_hold: 0.5                # s between steering changes
-    reverse_allowed: true          # the car reverses (checked): needed in the small arena
-    slow_linear: 0.3               # 0.1 < x <= 0.6 = slow (W3 manual)
-    lock_angular: 0.15             # inside the manual's left/right bands (+-0.2 is NOT left)
+    # steering_mode, turn_radius*, lock_angular, slow_linear, reverse_allowed, reverse_time,
+    # reverse_patience, stop_dist, min_free, min_need: in /** above (shared with the auto mapper)
     allow_fast: false
     clearance: 0.30
     goal_tolerance: 0.2            # the exit zone is only 1.5 m: drive right to its centre
@@ -93,7 +109,7 @@ mission_manager:
     exit_rule: "stars"          # "stars": nearest exit matching a star on a SAFE card; "sign": old rule
     route_clearance: 0.8        # known-map mode: route points kept this far from mapped obstacles
     max_gap_viewpoints: 6
-    route_mode: "auto"          # auto: laps in the 10 x 7 m arena ("loops"), lanes + ring in a big one
+    route_mode: "auto"          # auto: laps in the small arena ("loops"), lanes + ring in a big one
     lap_pattern: ["ring", "figure8"]   # laps after the first ring: they alternate the viewing directions
     ring_inset: 1.5             # the ring runs 1.5 m from the walls; its ends are 2 m radius half circles
     ring_corner: 2.0
@@ -174,7 +190,6 @@ board_detector:
     depth_topic: "/zed/zed_node/depth/depth_registered"
     depth_info_topic: "/zed/zed_node/depth/camera_info"
     card_height: 0.42           # MEASURE: card board height (m)
-    camera_height: 0.13         # MEASURE: lens centre above the floor (same as depth_scan)
     rgb_info_topic: "/zed/zed_node/rgb/camera_info"
     model_path: "~/sar_models/detector.onnx"
     classifier_path: "~/sar_models/classifier.onnx"

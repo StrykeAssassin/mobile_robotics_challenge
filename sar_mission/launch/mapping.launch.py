@@ -14,13 +14,14 @@ Arguments:
   zed:=true|false             start the ZED wrapper here (zed_camera.launch.py camera_model:=zed2)
   rtabmap:=true|false         start RTAB-Map here with the Tutorial 4 arguments
   rtabmap_viz:=true|false     RTAB-Map's own GUI (heavy on the Jetson; use rviz on the laptop instead)
-  bag:=true|false             record a small rosbag (odom, IMU, TF, scan, maps) for testing at home
+  bag:=true|false             record a small rosbag (odom, IMU, TF, scan, maps) to ~/bags/mapping_run_<MMDD_HHMMSS>
   bag_images:=true|false      also record JPEG colour images (~2-4 MB/s; check free disk space)
   drive:=true|false           false = everything except auto_mapper (drive by hand with the remote)
   rtabmap_extra:="..."        extra RTAB-Map parameters (default: depth up to 4 m + ray tracing);
                               rtabmap_extra:="" gives exactly the Tutorial 4 settings
 """
 import os
+import time
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -41,8 +42,10 @@ RTAB_EXTRA = '--Grid/RangeMax 4.0 --Grid/RayTracing true'
 
 def generate_launch_description():
     share = get_package_share_directory('sar_mission')
-    params = os.path.join(share, 'config', 'mapping.yaml')
-    over = [params, {'start_corner': LaunchConfiguration('start_corner')}]
+    # car.yaml first (camera, floor, arena, car, depth_scan: one place for them), then mapping.yaml
+    params = [os.path.join(share, 'config', 'car.yaml'), os.path.join(share, 'config', 'mapping.yaml')]
+    over = params + [{'start_corner': LaunchConfiguration('start_corner')}]
+    stamp = time.strftime('%m%d_%H%M%S')   # a new bag folder every run: ros2 bag refuses an existing one
     actions = [
         DeclareLaunchArgument('start_corner', default_value='SW'),
         DeclareLaunchArgument('zed', default_value='true'),
@@ -60,10 +63,10 @@ def generate_launch_description():
             Node(package='sar_mission', executable='auto_mapper', parameters=over, output='screen',
                  condition=IfCondition(LaunchConfiguration('drive')))]),
         ExecuteProcess(cmd=['ros2', 'bag', 'record', '-o',
-                            os.path.expanduser('~/bags/mapping_run')] + BAG_TOPICS,
+                            os.path.expanduser('~/bags/mapping_run_' + stamp)] + BAG_TOPICS,
                        output='screen', condition=IfCondition(LaunchConfiguration('bag'))),
         ExecuteProcess(cmd=['ros2', 'bag', 'record', '-o',
-                            os.path.expanduser('~/bags/mapping_images')] + IMAGE_TOPICS,
+                            os.path.expanduser('~/bags/mapping_images_' + stamp)] + IMAGE_TOPICS,
                        output='screen', condition=IfCondition(LaunchConfiguration('bag_images'))),
     ]
     try:

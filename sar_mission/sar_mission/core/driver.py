@@ -56,6 +56,8 @@ class DriverParams(object):
         self.percentile = 10.0
         self.reverse_allowed = False
         self.reverse_time = 1.5
+        self.reverse_patience = 1.0       # s a reverse may show no motion before it's given up. The real car
+                                          # only starts moving ~1 s after a command (30 Nov bags): keep this above that
         self.stuck_time = 3.0
         self.stuck_speed = 0.05
         self.rear_offset = 0.45           # pose (camera, ~0.2 m ahead of the axle) to the rear bumper
@@ -266,7 +268,7 @@ class DriverLogic(object):
 
         if self.reverse_until is not None:
             rear_ok = self.rear_free(pose, -self.reverse_side, horizon=0.4) >= 0.2
-            moving = self.slow_since is None or now - self.slow_since < 1.0
+            moving = self.slow_since is None or now - self.slow_since < p.reverse_patience
             if now < self.reverse_until and rear_ok and moving:
                 return self._stuck_check(now, DriverOutput(-self.reverse_side, -1, 'reversing', front), speed_est)
             self.reverse_until = None

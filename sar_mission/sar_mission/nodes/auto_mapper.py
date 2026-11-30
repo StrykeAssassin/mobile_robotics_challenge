@@ -49,6 +49,11 @@ class AutoMapper(Node):
                           radius_spread=float(U.param(self, 'radius_spread', 0.25)),
                           steer_hold=float(U.param(self, 'steer_hold', 0.5)),
                           clearance=float(U.param(self, 'clearance', 0.4)),
+                          stop_dist=float(U.param(self, 'stop_dist', 0.45)),
+                          min_free=float(U.param(self, 'min_free', 0.6)),
+                          min_need=float(U.param(self, 'min_need', 1.2)),
+                          reverse_time=float(U.param(self, 'reverse_time', 1.5)),
+                          reverse_patience=float(U.param(self, 'reverse_patience', 1.0)),
                           reverse_allowed=bool(U.param(self, 'reverse_allowed', False)))
         self.driver = DriverLogic(dp, fence=fence_points(self.arena, float(U.param(self, 'fence_margin', 0.8))))
         phases = list(U.param(self, 'phases', ['ring', 'ring', 'lanes_x', 'lanes_y', 'ring_rev', 'frontiers']))

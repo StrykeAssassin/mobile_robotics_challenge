@@ -42,7 +42,7 @@ from sar_mission.core.steering import SteeringShaper, interpret_car_cmd  # noqa:
 from sar_mission.core.tracker import TargetTracker, probs_from_label  # noqa: E402
 from sar_mission.core.colour import ColourVote, StarColours  # noqa: E402
 from sar_mission.core import waypoints as W  # noqa: E402
-from sar_mission.core.known_route import KnownRoutes  # noqa: E402
+from sar_mission.core.known_route import KnownRoutes, clean_route  # noqa: E402
 from sar_mission.core.localizer import LocalizerParams, MapLocalizer  # noqa: E402
 from sar_mission.core.map_diff import MapDiffTracker, from_live_grid  # noqa: E402
 from sar_mission.core.prior_map import PriorMap  # noqa: E402
@@ -154,7 +154,8 @@ def seg_dist(p, a, b):
 def run(seed, args, verbose=False):
     rng = np.random.RandomState(1000 + seed)
     if args.course == 'challenge':
-        lay_map = L.generate_challenge(seed=seed, n_boards=args.boards, start_corner=args.corner)
+        lay_map = L.generate_challenge(seed=seed, arena=tuple(args.arena), n_boards=args.boards,
+                                       start_corner=args.corner)
     else:
         lay_map = L.generate(seed=seed, gate_layout=args.gates, n_boards=args.boards)   # the course as mapped
     lay = L.rebuilt(lay_map, args.shift, seed=seed) if args.shift > 0 else lay_map   # as it is today
@@ -169,9 +170,17 @@ def run(seed, args, verbose=False):
     if args.known_map:
         prior = PriorMap.from_layout(lay_map, res=0.05)
         grid.seed_prior(prior, arena)
-        routes = KnownRoutes(arena, prior, n_lanes=args.lanes, ring_inset=ring_inset, ring_mid_pull=args.mid_pull)
-        lanes = routes.lanes
-        ring_builder = routes.ring
+        if small:   # as mission_manager does in the small arena: the laps, cleaned against the map
+            ar = W.ArenaRoutes(arena, start, pattern=args.pattern.split(','), inset=ring_inset,
+                               corner_cut=args.ring_corner, f8_radius=args.f8_radius)
+            dims = (arena.size_x, arena.size_y)
+            lanes = clean_route(prior, ar.first, args.route_clearance, dims)
+            ring_builder = lambda xy, hd: clean_route(prior, ar.ring(xy, hd), args.route_clearance, dims)
+            exit_lap = ar.exit_lap
+        else:
+            routes = KnownRoutes(arena, prior, n_lanes=args.lanes, ring_inset=ring_inset, ring_mid_pull=args.mid_pull)
+            lanes = routes.lanes
+            ring_builder = routes.ring
         if not args.no_localizer:
             loc = MapLocalizer(prior, arena, LocalizerParams(), rng=np.random.RandomState(seed))
     elif small:
@@ -196,13 +205,16 @@ def run(seed, args, verbose=False):
                            **dict(timers, **gate_kw))
     clear_fn = lambda x, y, r, ign: grid.clear(x, y, r, ign, 0.45)
     mission = MissionLogic(mp, arena, lanes, ring_builder, gates_cfg, clear_fn=clear_fn,
-                           exit_lap_builder=exit_lap if small and not args.known_map else None)
+                           exit_lap_builder=exit_lap if small else None)
     planner = RoutePlanner(grid, coarse_factor=2, inflation=args.inflation or (0.3 if small else 0.4))
     opts = (-1.0, -0.5, 0.0, 0.5, 1.0) if args.steering == 'proportional' else (-1.0, 0.0, 1.0)
     dp = DriverParams(reverse_allowed=args.reverse, turn_radius=args.turn_radius, steer_options=opts,
                       horizon=args.horizon or (2.2 if small else 3.0),
                       clearance=args.clearance or (0.3 if small else 0.36),
-                      escape_clearance=0.2 if small else 0.3, goal_tolerance=0.2 if small else 0.6)
+                      escape_clearance=0.2 if small else 0.3, goal_tolerance=0.2 if small else 0.6,
+                      **dict((k, v) for k, v in (('stop_dist', args.stop_dist), ('min_free', args.min_free),
+                                                 ('min_need', args.min_need), ('reverse_time', args.reverse_time),
+                                                 ('reverse_patience', args.reverse_patience)) if v > 0))
     if small:
         driver = DriverLogic(dp, fence=mission_fence(arena, args.fence_margin, not args.no_zone_fence))
     else:
@@ -223,7 +235,8 @@ def run(seed, args, verbose=False):
     if loc is not None:
         loc.start(odom)
     md_tracker = MapDiffTracker()
-    car = SimCar(rng, args.turn_radius, args.speed, wonky=args.wonky, reverse=args.reverse)
+    lag = dict(lag_on=0.95, lag_off=0.4, accel_time=0.5, decel_time=0.8) if args.lag else {}
+    car = SimCar(rng, args.turn_radius, args.speed, wonky=args.wonky, reverse=args.reverse, **lag)
     dt = 0.05
     t = 0.0
     path = []
@@ -618,6 +631,17 @@ def main():
     ap.add_argument('--no-mapdiff', action='store_true')
     ap.add_argument('--max-time', type=float, default=620.0, help='stop the simulation after this (s)')
     ap.add_argument('--exit-rule', default='stars', choices=['stars', 'sign'])
+    ap.add_argument('--arena', type=float, nargs=2, default=[9.72, 6.38],
+                    help='challenge course size (m): the squash court is 9.72 x 6.38')
+    ap.add_argument('--lag', action='store_true',
+                    help='throttle response measured on the real car (30 Nov): ~1 s to start, ~0.35 m roll after a stop')
+    ap.add_argument('--stop-dist', type=float, default=0.0, help='driver hard stop distance (0 = code default 0.45)')
+    ap.add_argument('--min-free', type=float, default=0.0, help='driver: below this on every arc = blocked (0 = 0.6)')
+    ap.add_argument('--min-need', type=float, default=0.0, help='driver: never move unless an arc is clear this far (0 = 1.2)')
+    ap.add_argument('--route-clearance', type=float, default=0.8, help='known-map laps: route kept this far from mapped obstacles')
+    ap.add_argument('--reverse-time', type=float, default=0.0, help='driver: reverse this long when boxed in (0 = 1.5)')
+    ap.add_argument('--reverse-patience', type=float, default=0.0,
+                    help='driver: give a reverse up after this long without motion (0 = code default 1.0)')
     ap.add_argument('-v', '--verbose', action='store_true')
     ap.add_argument('--trace', action='store_true')
     args = ap.parse_args()

@@ -1,0 +1,22 @@
+# The squash court, tape-measured on the day: fill in, copy to ~/maps/course_squash.yaml on the car,
+# and pass it as course_file:=~/maps/course_squash.yaml (known-map mode, KNOWN_MAP.md).
+# Arena frame: origin = the corner called SW, x along the LONG wall towards SE, y towards NW, metres.
+# Values left at 0.0 are ignored (template), so only measured numbers are used.
+arena_size: [9.72, 6.38]          # TA, 30 Nov (inner wall to wall). MEASURE both long and both short walls
+corners_photo: ""                 # photo showing which corner is SW
+start_positions:                  # car centre on each start mark; heading in degrees (0 = +x, 90 = +y)
+  SW: {x: 0.75, y: 0.75, heading: 0}       # 1.5 x 1.5 m zone centre; change to the measured mark
+  SE: {x: 8.97, y: 0.75, heading: 90}
+  NE: {x: 8.97, y: 5.63, heading: 180}
+  NW: {x: 0.75, y: 5.63, heading: -90}
+exits:                            # zone centres with their tape colour (corner zones, 1.5 x 1.5 m)
+  - {colour: red,    x: 0.0, y: 0.0, size_x: 1.5, size_y: 1.5}
+  - {colour: blue,   x: 0.0, y: 0.0, size_x: 1.5, size_y: 1.5}
+  - {colour: green,  x: 0.0, y: 0.0, size_x: 1.5, size_y: 1.5}
+  - {colour: yellow, x: 0.0, y: 0.0, size_x: 1.5, size_y: 1.5}
+check_points:                     # obstacle corners/centres by tape, to check the map (KNOWN_MAP.md 1c)
+  - {name: "obstacle 1 centre", x: 0.0, y: 0.0}
+  - {name: "obstacle 2 centre", x: 0.0, y: 0.0}
+  - {name: "obstacle 3 centre", x: 0.0, y: 0.0}
+  - {name: "obstacle 4 centre", x: 0.0, y: 0.0}
+  - {name: "obstacle 5 centre", x: 0.0, y: 0.0}
