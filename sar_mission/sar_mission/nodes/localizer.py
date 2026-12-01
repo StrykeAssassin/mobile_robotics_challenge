@@ -37,7 +37,7 @@ class Localizer(Node):
         self.arena = U.arena_from_params(self)
         self.prior = U.prior_from_params(self, self.arena)
         names = ['n_particles', 'sigma_hit', 'z_hit', 'max_range', 'beam_step', 'temperature',
-                 'max_step', 'max_spread', 'min_explained', 'jump_threshold']
+                 'max_step', 'max_spread', 'min_explained', 'jump_threshold', 'jump_speed']
         d = LocalizerParams()
         kw = dict((n, type(getattr(d, n))(U.param(self, n, getattr(d, n)))) for n in names)
         self.enabled = self.prior is not None
@@ -61,7 +61,7 @@ class Localizer(Node):
         raw, _ = U.pose_from_odom(msg)
         self.raw = raw
         if self.enabled:
-            self.loc.predict(raw)
+            self.loc.predict(raw, msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec)
             pose = self.loc.corrected(raw)
             C = self.loc.C
         else:

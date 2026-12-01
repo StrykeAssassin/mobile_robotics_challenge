@@ -60,6 +60,7 @@ class LocalizerParams(object):
         self.max_spread = 0.35           # don't apply corrections while the particles disagree this much
         self.min_explained = 0.35        # ...or when fewer than this fraction of beams match the map
         self.jump_threshold = 0.3        # raw odom jump (tracking lost / ZED relocalized) -> re-spread
+        self.jump_speed = 1.0            # m/s allowed between odom messages (a late one is not a jump)
         for k, v in kw.items():
             if not hasattr(self, k):
                 raise AttributeError('unknown localizer param %s' % k)
@@ -107,17 +108,20 @@ class MapLocalizer(object):
         return Pose2D(ax, ay, self.arena.yaw_to_arena(c.yaw))
 
     # ------------------------------------------------------------------------------------
-    def predict(self, raw):
+    def predict(self, raw, t=None):
         """Move the particles by the odometry increment since the last call."""
         if self.P is None:
             self.start(raw)
+            self.last_t = t
             return
         d = relative(self.last_raw, raw)
         jump = math.hypot(d.x, d.y)
         self.last_raw = Pose2D(raw.x, raw.y, raw.yaw)
         p = self.p
         n = len(self.P)
-        if jump > p.jump_threshold:
+        last_t, self.last_t = getattr(self, 'last_t', None), t
+        dt = 0.0 if (t is None or last_t is None) else min(max(t - last_t, 0.0), 2.0)
+        if jump > p.jump_threshold + p.jump_speed * dt:
             # odometry jumped (tracking lost or the ZED relocalized itself): don't trust the jump,
             # spread the particles around where we were and let the scans decide
             self.P[:, :2] += self.rng.normal(0, 0.25, (n, 2))

@@ -82,6 +82,9 @@ class AutoMapper(Node):
         self.watchdog = float(U.param(self, 'watchdog', 0.5))
         self.jump_threshold = float(U.param(self, 'jump_threshold', 0.3))
         self.jump_pause = float(U.param(self, 'jump_pause', 4.0))
+        # a late odom message is not a jump: allow jump_speed m/s for the time since the last one
+        self.jump_speed = float(U.param(self, 'jump_speed', 1.0))
+        self.t_odom_stamp = None
         self.enabled = bool(U.param(self, 'start_enabled', True))
         self.pose = None
         self.prev_pose = None
@@ -114,12 +117,17 @@ class AutoMapper(Node):
     def on_odom(self, msg):
         pose, self.speed = U.pose_from_odom(msg)
         now = U.now_sec(self)
-        if self.pose is not None and math.hypot(pose.x - self.pose.x, pose.y - self.pose.y) > self.jump_threshold:
-            self.get_logger().warn('odometry jumped %.2f m: holding still %.0f s so tracking can recover'
-                                   % (math.hypot(pose.x - self.pose.x, pose.y - self.pose.y), self.jump_pause))
-            self.hold_until = now + self.jump_pause
+        stamp = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+        if self.pose is not None:
+            moved = math.hypot(pose.x - self.pose.x, pose.y - self.pose.y)
+            dt = 0.0 if self.t_odom_stamp is None else min(max(stamp - self.t_odom_stamp, 0.0), 2.0)
+            if moved > self.jump_threshold + self.jump_speed * dt:
+                self.get_logger().warn('odometry jumped %.2f m in %.2f s: holding still %.0f s so tracking '
+                                       'can recover' % (moved, dt, self.jump_pause))
+                self.hold_until = now + self.jump_pause
         self.pose = pose
         self.t_odom = now
+        self.t_odom_stamp = stamp
 
     def on_scan(self, msg):
         now = U.now_sec(self)

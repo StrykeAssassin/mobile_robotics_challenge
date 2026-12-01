@@ -66,6 +66,7 @@ class MissionParams(object):
         self.gate_half_size = 1.2       # inside a 3 x 3 m zone with 0.3 m margin counts as exited
         self.jump_threshold = 0.5
         self.jump_pause = 2.0
+        self.jump_speed = 1.0            # m/s allowed between updates (a late update is not a jump)
         self.start_on = 'motion'
         self.start_motion = 0.15
         self.geofence_margin = 0.8
@@ -163,11 +164,13 @@ class MissionLogic(object):
         # --- odometry jump guard ------------------------------------------------------------
         if self.last_pose is not None:
             jump = math.hypot(pose.x - self.last_pose.x, pose.y - self.last_pose.y)
-            if jump > p.jump_threshold:
+            dt = min(max(now - getattr(self, 'last_pose_t', now), 0.0), 2.0)
+            if jump > p.jump_threshold + p.jump_speed * dt:
                 self.pause_until = now + p.jump_pause
                 self.degraded = True
                 self.log(now, 'pose jumped %.2f m: pausing %.0f s' % (jump, p.jump_pause))
         self.last_pose = Pose2D(pose.x, pose.y, pose.yaw)
+        self.last_pose_t = now
         if self.pause_until is not None and now < self.pause_until:
             return []
 

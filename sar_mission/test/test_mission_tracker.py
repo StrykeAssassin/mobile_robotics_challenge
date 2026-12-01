@@ -73,6 +73,14 @@ def test_odometry_jump_pauses():
     assert m.degraded
 
 
+def test_late_update_is_not_a_jump():
+    # the Jetson is busy: the next pose arrives 1 s late, 0.6 m on at driving speed -> no pause
+    m, _ = make(MissionParams(start_on='immediate'))
+    m.update(0.0, Pose2D(0, 0, 0))
+    m.update(1.0, Pose2D(0.6, 0, 0))
+    assert not m.degraded
+
+
 def test_tracker_fuses_and_keeps_two_boards_apart():
     tr = TargetTracker()
     for i in range(5):
