@@ -131,16 +131,18 @@ CORNER_ORDER = ('SW', 'SE', 'NE', 'NW')
 
 def generate_challenge(seed=0, arena=(10.0, 7.0), zone=1.5, n_boards=12, n_obstacles=None,
                        start_corner='SW', gate_colours=('red', 'blue', 'green', 'yellow'),
-                       zone_gap=1.0, obstacle_gap=0.8, card_gap=0.8):
-    """A random course by the scoring sheet's rules (see the module docstring)."""
+                       zone_gap=1.0, obstacle_gap=0.8, card_gap=0.8, obstacles=None):
+    """A random course by the scoring sheet's rules (see the module docstring). obstacles: a fixed
+    list (e.g. from the course file's scan) instead of random ones; the cards are still random."""
     rng = np.random.RandomState(seed)
     sx, sy = float(arena[0]), float(arena[1])
+    fixed = obstacles is not None
+    obstacles = [dict(o) for o in obstacles] if fixed else []
     if n_obstacles is None:
-        n_obstacles = int(rng.randint(3, 6))
+        n_obstacles = len(obstacles) if fixed else int(rng.randint(3, 6))
     types = ['crate', 'long_box', 'box', 'cone', 'crate']
-    obstacles = []
     tries = 0
-    while len(obstacles) < n_obstacles and tries < 20000:
+    while not fixed and len(obstacles) < n_obstacles and tries < 20000:
         tries += 1
         t = types[len(obstacles) % len(types)]
         w, d, h = OBSTACLE_TYPES[t]

@@ -47,7 +47,9 @@
     scan_topic: "/sar/scan"
     # ---- known-map mode (set on the launch line: prior_map:=... course_file:=...) ----
     prior_map: ""               # saved course map .yaml (ZED save_map, ply_to_map or compare_maps --merged)
-    course_file: ""             # course_measurements.yaml: measured start marks and exits
+    course_file: ""             # set by car.launch.py (default config/course_squash.yaml: zone colours, start
+                                # marks, exits, the 10 fixed pieces from the 1 Dec scan). prior_map:=course
+                                # builds the known map from those pieces
 
 depth_scan:
   ros__parameters:
@@ -137,7 +139,9 @@ mission_manager:
     figure8_radius: 1.9         # layouts with the measured lag: 63 vs 59 points, half the bumps
     n_lanes: 3                  # big arena only
     gate_layout: "corners"      # the four 1.5 x 1.5 m corner zones
-    gate_colours: ["red", "blue", "green", "yellow"]   # MEASURE: zone colours in order SW, SE, NE, NW
+    gate_colours: ["yellow", "blue", "green", "red"]   # zone colours SW, SE, NE, NW, from the 1 Dec scan (red and
+                                # blue are DIAGONAL, so the old red-blue-green-yellow was wrong). The course file's
+                                # corner_colours wins when given. Check: back to the glass wall, yellow is back right
     start_on: "motion"          # clock starts when the car first moves (scoring sheet 3.1)
     # timers, seconds from the first move (Tmax = 600 s; full time points up to 300 s)
     lanes_end: 120.0            # first lap
@@ -150,6 +154,9 @@ mission_manager:
     gate_half_size: 0.45
     gate_stop_dist: 1.0         # stopped within 1 m of the zone centre (end wall ahead) for gate_stop_time s
     gate_stop_time: 6.0         # = in the zone (pose a little off: the hard stop ends it short of the centre)
+    exit_corridor_clear: 0.45   # known map: drive into a zone only along a wall whose corridor is this clear of
+                                # mapped pieces (squash court: the end walls; cones and a box block the long walls).
+                                # Sim, scanned court, 24 runs: right exit 4 -> 8. 0 = off
     mat_max_offset: 0.5         # ignore a floor-colour sighting this far from the zone's known corner
     geofence_margin: 0.6
     mopup_visits: true          # after the laps: drive to cards seen but not read

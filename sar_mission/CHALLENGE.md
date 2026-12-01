@@ -29,6 +29,25 @@ What the sheet changed, and what the code now does about it.
 | One answer file, first 12 entries count, world frame given at the start | `~/sar_targets.csv`, every track, arena frame | `~/sar_run/answer.csv`: `x,y,class`, at most 12 lines, best first, one line per card, in `answer_frame`; cleared when the code starts (a restart clears the answer file) |
 | Mapping bonus: map built on board during the run with each target's class and position | – | `~/sar_run/map.pgm/.yaml` (the grid built during the run), `map_targets.json` and `map_semantic.png`, saved every 10 s and at shutdown |
 
+**2 Dec night, the real court from the scan** (`config/course_squash.yaml`: 10 fixed pieces, zone
+colours; cards random per seed; 4 start corners x 6 seeds = 24 runs, same car model as above):
+
+| Setup | Mean score | Worst | Right exit | Classes right | Bumps |
+|---|---|---|---|---|---|
+| No map (as pushed in 59b20cf) | 56.2 | 26.7 | 4 / 24 | 7.1 | 14.0 |
+| Known map, `prior_map:=course` | 63.4 | 26.3 | 4 / 24 | 8.3 | 5.2 |
+| + exits only along a clear wall (`exit_corridor_clear: 0.45`) | 62.7 | 27.3 | **8 / 24** | 7.5 | 5.2 |
+
+- On the real layout the ring's south side runs through two cones; without the map the car spends
+  minutes wedged between them, the wall box and cards. The map cleans the laps: bumps drop by two thirds.
+- Leaving along a long wall meets cones and a box; the end walls (glass and front wall) are clear.
+  With the map, the car now drives into an exit along the end wall. Right exits double.
+- Most runs that still miss the exit never saw the star card: the search, not the driving.
+- Lap shape barely matters on this layout (ring 1.0 / 1.3 / 1.6 / 2.0 m in, route clearance 0.5,
+  ring only: 48-64 points on 16 runs); 1.3 m stays.
+- **The zone colours were wrong in car.yaml**: red-blue-green-yellow (SW, SE, NE, NW), but on the
+  court red and blue are diagonal. Now yellow-blue-green-red from the scan, and the course file wins.
+
 ## Searching a 10 × 7 m arena with a 1.65 m turn radius
 
 Lawnmower lanes don't fit: across 7 m there is room for two lanes 3.3 m apart, which is a loop.

@@ -154,8 +154,11 @@ def seg_dist(p, a, b):
 def run(seed, args, verbose=False):
     rng = np.random.RandomState(1000 + seed)
     if args.course == 'challenge':
+        extra = {}
+        if args.course_data:
+            extra = {'obstacles': args.course_data['obstacles'], 'gate_colours': tuple(args.colours)}
         lay_map = L.generate_challenge(seed=seed, arena=tuple(args.arena), n_boards=args.boards,
-                                       start_corner=args.corner)
+                                       start_corner=args.corner, **extra)
     else:
         lay_map = L.generate(seed=seed, gate_layout=args.gates, n_boards=args.boards)   # the course as mapped
     lay = L.rebuilt(lay_map, args.shift, seed=seed) if args.shift > 0 else lay_map   # as it is today
@@ -169,6 +172,10 @@ def run(seed, args, verbose=False):
     prior = loc = None
     if args.known_map:
         prior = PriorMap.from_layout(lay_map, res=0.05)
+        if args.map_inflate > 0:     # the scan's blur: mapped pieces a bit bigger than they are
+            prior = PriorMap.from_layout(dict(lay_map, obstacles=[dict(o, sx=o['sx'] + args.map_inflate,
+                                                                         sy=o['sy'] + args.map_inflate)
+                                                                  for o in lay_map['obstacles']]), res=0.05)
         grid.seed_prior(prior, arena)
         if small:   # as mission_manager does in the small arena: the laps, cleaned against the map
             ar = W.ArenaRoutes(arena, start, pattern=args.pattern.split(','), inset=ring_inset,
@@ -197,7 +204,7 @@ def run(seed, args, verbose=False):
     else:
         lanes = W.lanes(arena, start, n_lanes=args.lanes)
         ring_builder = lambda xy, hd: W.ring(arena, xy, hd, inset=3.0, mid_pull=args.mid_pull)
-    gates_cfg = W.default_gates(arena, args.gates)
+    gates_cfg = W.default_gates(arena, args.gates, colours=tuple(args.colours))
     timers = dict(lanes_end=args.lanes_end, ring_end=args.ring_end, forced_exit=args.forced_exit,
                   estop=args.estop) if small else dict(lanes_end=600, ring_end=900, forced_exit=1020, estop=1170)
     gate_kw = dict(gate_tolerance=0.3, gate_half_size=0.45, exit_approach_dist=args.approach,
@@ -213,7 +220,8 @@ def run(seed, args, verbose=False):
     clear_fn = lambda x, y, r, ign: grid.clear(x, y, r, ign, 0.45)
     mission = MissionLogic(mp, arena, lanes, ring_builder, gates_cfg, clear_fn=clear_fn,
                            exit_lap_builder=exit_lap if small else None,
-                           exit_turn_builder=exit_turn if small and not args.no_turnaround else None)
+                           exit_turn_builder=exit_turn if small and not args.no_turnaround else None,
+                           corridor_fn=(lambda x, y: prior.clearance(x, y)) if (prior is not None and args.corridor > 0) else None)
     planner = RoutePlanner(grid, coarse_factor=2, inflation=args.inflation or (0.3 if small else 0.4))
     opts = (-1.0, -0.5, 0.0, 0.5, 1.0) if args.steering == 'proportional' else (-1.0, 0.0, 1.0)
     dp = DriverParams(reverse_allowed=args.reverse, turn_radius=args.turn_radius, steer_options=opts,
@@ -647,6 +655,12 @@ def main():
     ap.add_argument('--exit-rule', default='stars', choices=['stars', 'sign'])
     ap.add_argument('--arena', type=float, nargs=2, default=[9.72, 6.38],
                     help='challenge course size (m): the squash court is 9.72 x 6.38')
+    ap.add_argument('--course-file', default='',
+                    help='course yaml (e.g. config/course_squash.yaml): its fixed obstacles and zone colours; '
+                         'cards stay random per seed. --corner may then be a colour')
+    ap.add_argument('--corridor', type=float, default=0.45,
+                    help='known map: enter a zone only along a wall this clear of mapped pieces (0 = off)')
+    ap.add_argument('--map-inflate', type=float, default=0.0, help='known map: pieces this much bigger (m)')
     ap.add_argument('--lag', action='store_true',
                     help='throttle response measured on the real car (30 Nov): ~1 s to start, ~0.35 m roll after a stop')
     ap.add_argument('--stop-dist', type=float, default=0.0, help='driver hard stop distance (0 = code default 0.45)')
@@ -659,6 +673,14 @@ def main():
     ap.add_argument('-v', '--verbose', action='store_true')
     ap.add_argument('--trace', action='store_true')
     args = ap.parse_args()
+    args.course_data = None
+    args.colours = ['red', 'blue', 'green', 'yellow']
+    if args.course_file:
+        from sar_mission.core.course import corner_for, gate_colours, load_course
+        args.course_data = load_course(args.course_file)
+        args.colours = gate_colours(args.course_data, args.colours)
+        args.corner = corner_for(args.corner, args.course_data)
+        args.arena = list(args.course_data['arena_size'])
 
     seeds = [args.seed]
     if args.seeds:

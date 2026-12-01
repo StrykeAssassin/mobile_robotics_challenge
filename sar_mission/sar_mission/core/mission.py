@@ -73,6 +73,7 @@ class MissionParams(object):
         self.turn_back_on_block = False  # leaving: a blocked waypoint -> go round the other way
         self.gate_stop_dist = 0.0        # small arena: 1.0 (see _at_gate)
         self.gate_stop_time = 6.0
+        self.exit_corridor_clear = 0.45  # known map: drive into a zone only along a wall this clear (0 = off)
         self.mat_max_offset = 0.0       # >0: ignore mat sightings this far from the configured zone
         self.mopup_visits = True         # MOPUP: drive to unread / low-confidence cards (False: laps only)
         self.exit_via_route = False      # leave along the current lap until it passes the exit approach
@@ -84,7 +85,7 @@ class MissionParams(object):
 
 class MissionLogic(object):
     def __init__(self, params, arena, lanes_route_arena, ring_builder, gates_arena, clear_fn=None,
-                 exit_lap_builder=None, exit_turn_builder=None):
+                 exit_lap_builder=None, exit_turn_builder=None, corridor_fn=None):
         """lanes_route_arena: list of arena points. ring_builder(entry_xy, heading) -> arena points.
         gates_arena: dict colour -> (x, y) default exit positions (arena frame)."""
         self.p = params
@@ -93,6 +94,9 @@ class MissionLogic(object):
         self.ring_builder = ring_builder
         self.exit_lap_builder = exit_lap_builder or ring_builder   # the lap to leave along
         self.exit_turn_builder = exit_turn_builder   # the lap the other way round (S-bend), or None
+        # corridor_fn(x, y) -> clearance (m) to the mapped obstacles, arena frame (known map), or None:
+        # the exit then drives into a zone only along a wall whose corridor is clear
+        self.corridor_fn = corridor_fn
         self.gates_arena = dict(gates_arena)
         # the exit is one of the OTHER three corners (scoring sheet 4.3): drop the start zone's gate
         sx, sy = arena.start.x, arena.start.y
@@ -651,6 +655,12 @@ class MissionLogic(object):
         bx, by = self.arena.to_arena(gx, gy)
         dirs = [(1.0 if bx > self.arena.size_x / 2 else -1.0, 0.0),
                 (0.0, 1.0 if by > self.arena.size_y / 2 else -1.0)]   # arena-frame directions INTO the corner
+        if self.corridor_fn is not None and self.p.exit_corridor_clear > 0:
+            # known map: only along a wall whose corridor (run-in + lead) is clear of mapped pieces
+            # (squash court: the long-wall corridors have cones and a box in them, the end walls don't)
+            free = [d for d in dirs if self.corridor_clearance(bx, by, d, run_in + min_lead) >= self.p.exit_corridor_clear]
+            if free:
+                dirs = free
         best = None
         for dx, dy in dirs:
             ax_, ay_ = bx - run_in * dx, by - run_in * dy
@@ -668,6 +678,12 @@ class MissionLogic(object):
                         best = (i, ap, (dx, dy, run_in))
                     break
         return best
+
+    def corridor_clearance(self, bx, by, d, length, step=0.1):
+        """Smallest map clearance on the line from the zone centre (bx, by) back `length` m against
+        direction d (arena frame)."""
+        n = max(2, int(length / step))
+        return min(self.corridor_fn(bx - d[0] * step * k, by - d[1] * step * k) for k in range(n + 1))
 
     def _at_gate(self, pose, now=0.0):
         """Exited when near the gate centre; or inside the zone and no longer getting closer

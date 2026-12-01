@@ -14,7 +14,11 @@ Useful switches:
   odom_guard:=false raw ZED odometry, no jump removal (the localizer node is then not started)
   bag:=false        don't record (default: a small rosbag to ~/bags/mission_<MMDD_HHMMSS>, no images)
 
-Known-map mode (KNOWN_MAP.md): give the saved course map, and ideally the tape measurements:
+  start_corner:=yellow  the start zone's colour also works (corner_colours in the course file)
+
+Known-map mode (KNOWN_MAP.md): the fixed obstacles from the course file (config/course_squash.yaml,
+from the 1 Dec scan), or a saved map:
+  ros2 launch sar_mission car.launch.py start_corner:=yellow prior_map:=course
   ros2 launch sar_mission car.launch.py start_corner:=NE \
       prior_map:=~/maps/merged_day1.yaml course_file:=~/maps/course_measurements.yaml
   This adds the localizer (scan-to-map) and map_diff (new-object finder) nodes and switches every
@@ -38,17 +42,32 @@ BAG_TOPICS = ['/zed/zed_node/odom', '/zed/zed_node/imu/data', '/tf', '/tf_static
               '/sar/detections', '/sar/exit', '/cmd_vel', '/sar/odom', '/sar/tracking_ok', '/sar/loc_status']
 
 
+def _corner(name, course):
+    """start_corner:=SW|SE|NE|NW, or the start zone's colour (start_corner:=yellow) looked up in the
+    course file's corner_colours."""
+    if name.upper() in ('SW', 'SE', 'NE', 'NW'):
+        return name.upper()
+    from sar_mission.core.course import corner_for, load_course
+    c = corner_for(name, load_course(course) if course else None)
+    print('[car.launch] start_corner %s = %s' % (name, c))
+    return c
+
+
 def _nodes(context):
     share = get_package_share_directory('sar_mission')
     params = os.path.join(share, 'config', 'car.yaml')
-    corner = LaunchConfiguration('start_corner').perform(context)
     prior = os.path.expanduser(LaunchConfiguration('prior_map').perform(context))
     course = os.path.expanduser(LaunchConfiguration('course_file').perform(context))
+    if course == 'squash':
+        course = os.path.join(share, 'config', 'course_squash.yaml')
+    corner = _corner(LaunchConfiguration('start_corner').perform(context), course)
     over = {'start_corner': corner, 'course_file': course}
     if LaunchConfiguration('test_mode').perform(context).lower() in ('true', '1', 'yes'):
         # practice run with a hard time cap (seconds from the first move): search, exit, stop
         over.update({'lanes_end': 30.0, 'ring_end': 40.0, 'forced_exit': 60.0, 'estop': 90.0})
     known = bool(prior)
+    if prior == 'course' and not course:
+        raise RuntimeError('prior_map:=course needs a course_file')
     guard = LaunchConfiguration('odom_guard').perform(context).lower() in ('true', '1', 'yes')
     if known:
         over.update({'prior_map': prior})
@@ -83,7 +102,9 @@ def generate_launch_description():
         DeclareLaunchArgument('mission', default_value='true'),
         DeclareLaunchArgument('launch_zed', default_value='false'),
         DeclareLaunchArgument('prior_map', default_value='', description='saved course map .yaml (known-map mode)'),
-        DeclareLaunchArgument('course_file', default_value='', description='course_measurements.yaml'),
+        DeclareLaunchArgument('course_file', default_value='squash',
+                              description='course yaml (squash = config/course_squash.yaml: corner colours, exits, '
+                                          'fixed obstacles); empty = none'),
         DeclareLaunchArgument('odom_guard', default_value='true',
                               description='remove ZED tracking jumps (localizer node); false = raw ZED odometry'),
         DeclareLaunchArgument('test_mode', default_value='false', description='short run: car stops 90 s after it first moves'),

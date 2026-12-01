@@ -28,7 +28,7 @@ from std_msgs.msg import Bool, String
 import tf2_ros
 
 from ..core.geometry import Pose2D, quat_from_yaw
-from ..core.localizer import LocalizerParams, MapLocalizer, compose, inverse, relative
+from ..core.localizer import LocalizerParams, MapLocalizer, compose, inverse, relative, start_corner_scores
 from ..core.scan_utils import Scan
 from ..core.tracking_check import OdomGuard, TrackingCheck, expected_wall_side, wall_side
 from . import ros_utils as U
@@ -52,6 +52,9 @@ class Localizer(Node):
         self.corner = str(U.param(self, 'start_corner', 'SW')).upper()
         self.expect_side = expected_wall_side(self.corner, U.param(self, 'start_heading', 'edge'))
         self.start_checks = []
+        self.corner_scores = []
+        course = U.course_from_params(self)
+        self.corner_colour = dict((course or {}).get('corner_colours') or {})
         names = ['n_particles', 'sigma_hit', 'z_hit', 'max_range', 'beam_step', 'temperature',
                  'max_step', 'max_spread', 'min_explained', 'jump_threshold', 'jump_speed']
         d = LocalizerParams()
@@ -158,8 +161,16 @@ class Localizer(Node):
             return
         side, ml, mr = wall_side(msg.ranges, msg.angle_min, msg.angle_increment)
         self.start_checks.append(side)
+        if self.prior is not None and len(self.start_checks) % 4 == 0:
+            sc = start_corner_scores(self.prior, (self.arena.size_x, self.arena.size_y), Scan.from_msg(msg),
+                                     inset=float(U.param(self, 'start_inset', 0.75)),
+                                     heading=U.param(self, 'start_heading', 'edge'),
+                                     sensor_offset=(self.sensor_offset, 0.0))
+            if sc:
+                self.corner_scores.append(sc)
         if len(self.start_checks) < 20:
             return
+        self.check_corner_by_map()
         seen = max(set(self.start_checks), key=self.start_checks.count)
         if seen is None:
             self.get_logger().warn('START CHECK: no wall seen beside the car (left %.1f m, right %.1f m). '
@@ -172,6 +183,30 @@ class Localizer(Node):
                                     'expects it on the %s. Either the car is in the %s corner (relaunch with '
                                     'start_corner:=%s) or it is facing the wrong way.'
                                     % (seen, self.corner, self.expect_side, other, other))
+
+    def check_corner_by_map(self):
+        """Which corner's start mark does the scan fit best on the map? Catches a car in the wrong
+        zone (with the obstacle map: any corner; walls only: just the mirrored one)."""
+        if not self.corner_scores:
+            return
+        avg = dict((c, sum(s.get(c, 0.0) for s in self.corner_scores) / len(self.corner_scores))
+                   for c in ('SW', 'SE', 'NE', 'NW'))
+        best = max(avg, key=avg.get)
+        name = lambda c: '%s (%s)' % (c, self.corner_colour[c]) if c in self.corner_colour else c
+        text = ', '.join('%s %.0f%%' % (name(c), 100 * avg[c]) for c in ('SW', 'SE', 'NE', 'NW'))
+        mine = avg.get(self.corner, 0.0)
+        close = [c for c in avg if c != self.corner and avg[c] > mine - 0.15]
+        if best != self.corner and avg[best] - mine > 0.15:
+            self.get_logger().error('START CHECK (map) FAILED: the view fits %s best, not start_corner %s. '
+                                    'Scan explained from each start mark: %s. Relaunch with start_corner:=%s '
+                                    'or move the car.' % (name(best), name(self.corner), text, best))
+        elif close:
+            self.get_logger().warn('START CHECK (map) UNSURE: from here %s looks the same as %s (nothing on the '
+                                   'map in view). Scan explained from each start mark: %s'
+                                   % (name(self.corner), ' / '.join(name(c) for c in close), text))
+        else:
+            self.get_logger().info('START CHECK (map) OK: %s. Scan explained from each start mark: %s'
+                                   % (name(self.corner), text))
 
     def publish_status(self):
         st = dict(self.loc.status) if self.enabled else {'state': 'no prior map'}

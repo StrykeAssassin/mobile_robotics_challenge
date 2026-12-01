@@ -1,22 +1,38 @@
-# The squash court, tape-measured on the day: fill in, copy to ~/maps/course_squash.yaml on the car,
-# and pass it as course_file:=~/maps/course_squash.yaml (known-map mode, KNOWN_MAP.md).
+# The squash court, from the Modelar scan "Scan 1" (1 Dec; tools/scan_to_course.py), arena frame.
+# Loaded by default (car.launch.py course_file:=squash): zone colours, start marks, exits. For
+# known-map mode add prior_map:=course (the map is built from the obstacles below; KNOWN_MAP.md).
 # Arena frame: origin = the corner called SW, x along the LONG wall towards SE, y towards NW, metres.
-# Values left at 0.0 are ignored (template), so only measured numbers are used.
-arena_size: [9.72, 6.38]          # TA, 30 Nov (inner wall to wall). MEASURE both long and both short walls
-corners_photo: ""                 # photo showing which corner is SW
-start_positions:                  # car centre on each start mark; heading in degrees (0 = +x, 90 = +y)
-  SW: {x: 0.75, y: 0.75, heading: 0}       # 1.5 x 1.5 m zone centre; change to the measured mark
-  SE: {x: 8.97, y: 0.75, heading: 90}
+# CHECK ON THE DAY (5 s): stand with your back to the glass wall, facing the front wall (red tin line):
+#   yellow = back right, red = back left, green = front left, blue = front right.
+# If it is the mirror image, re-run: python3 tools/scan_to_course.py "Scan 1.ply" --mirror --sw-colour red
+arena_size: [9.72, 6.38]          # TA. The scan measures 9.62 x 6.37 wall to wall (the glass back wall scans badly)
+corners_photo: ""
+corner_colours: {SW: yellow, SE: blue, NE: green, NW: red}   # so start_corner:=yellow works
+start_positions:                  # car centre on each start mark, facing along the long wall into the court
+  SW: {x: 0.75, y: 0.75, heading: 0}       # heading in degrees (0 = +x, 90 = +y)
+  SE: {x: 8.97, y: 0.75, heading: 180}
   NE: {x: 8.97, y: 5.63, heading: 180}
-  NW: {x: 0.75, y: 5.63, heading: -90}
+  NW: {x: 0.75, y: 5.63, heading: 0}
 exits:                            # zone centres with their tape colour (corner zones, 1.5 x 1.5 m)
-  - {colour: red,    x: 0.0, y: 0.0, size_x: 1.5, size_y: 1.5}
-  - {colour: blue,   x: 0.0, y: 0.0, size_x: 1.5, size_y: 1.5}
-  - {colour: green,  x: 0.0, y: 0.0, size_x: 1.5, size_y: 1.5}
-  - {colour: yellow, x: 0.0, y: 0.0, size_x: 1.5, size_y: 1.5}
-check_points:                     # obstacle corners/centres by tape, to check the map (KNOWN_MAP.md 1c)
-  - {name: "obstacle 1 centre", x: 0.0, y: 0.0}
-  - {name: "obstacle 2 centre", x: 0.0, y: 0.0}
-  - {name: "obstacle 3 centre", x: 0.0, y: 0.0}
-  - {name: "obstacle 4 centre", x: 0.0, y: 0.0}
-  - {name: "obstacle 5 centre", x: 0.0, y: 0.0}
+  - {colour: yellow, x: 0.75, y: 0.75, size_x: 1.5, size_y: 1.5}
+  - {colour: blue,   x: 8.97, y: 0.75, size_x: 1.5, size_y: 1.5}
+  - {colour: green,  x: 8.97, y: 5.63, size_x: 1.5, size_y: 1.5}
+  - {colour: red,    x: 0.75, y: 5.63, size_x: 1.5, size_y: 1.5}
+# Fixed obstacles from the scan (cards are not in it). Sizes include a little scan blur. yaw in degrees.
+# The course is rebuilt daily: pieces may sit 10-30 cm away (KNOWN_MAP.md section 4).
+obstacles:
+  - {type: box,  x: 4.08, y: 0.37, yaw: -2,  sx: 0.60, sy: 0.33, h: 0.52}   # against the south side wall
+  - {type: box,  x: 7.70, y: 1.67, yaw: 76,  sx: 0.94, sy: 0.38, h: 0.65}
+  - {type: cone, x: 2.88, y: 1.27, sx: 0.35, sy: 0.35, h: 0.56}
+  - {type: cone, x: 5.44, y: 1.48, sx: 0.35, sy: 0.35, h: 0.52}
+  - {type: box,  x: 2.17, y: 2.62, yaw: 60,  sx: 0.57, sy: 0.39, h: 0.34}
+  - {type: box,  x: 5.11, y: 2.97, yaw: 28,  sx: 1.20, sy: 0.54, h: 0.54}   # long box, middle
+  - {type: cone, x: 7.72, y: 3.80, sx: 0.35, sy: 0.35, h: 0.53}
+  - {type: box,  x: 2.80, y: 4.80, yaw: -50, sx: 0.68, sy: 0.29, h: 0.17}   # low (17 cm)
+  - {type: cone, x: 5.68, y: 5.10, sx: 0.35, sy: 0.35, h: 0.51}
+  - {type: box,  x: 7.66, y: 5.09, yaw: -85, sx: 0.26, sy: 0.11, h: 0.31}
+check_points:                     # tape these on the day to see how far the rebuild moved things
+  - {name: "long box centre", x: 5.11, y: 2.97}
+  - {name: "cone nearest SW (yellow)", x: 2.88, y: 1.27}
+  - {name: "cone nearest NE (green)", x: 7.72, y: 3.80}
+  - {name: "box against the south wall", x: 4.08, y: 0.37}

@@ -10,6 +10,10 @@ exits instead of the default 1.5 m-inset corners:
       - {colour: red, x: 0.0, y: 0.0, size_x: 3.0, size_y: 3.0}
     check_points:
       - {name: "crate A, corner nearest SW", x: 0.0, y: 0.0}
+    corner_colours: {SW: yellow, SE: blue, NE: green, NW: red}     # start_corner:=yellow works
+    obstacles:                                                      # fixed pieces; prior_map:=course
+      - {type: box, x: 5.12, y: 2.98, yaw: 28, sx: 1.2, sy: 0.54, h: 0.56}   # yaw in degrees
+      - {type: cone, x: 2.91, y: 1.29, sx: 0.35, h: 0.62}
 """
 import math
 import os
@@ -31,5 +35,41 @@ def load_course(path):
         if float(e.get('x', 0.0)) == 0.0 and float(e.get('y', 0.0)) == 0.0:
             continue                      # template entry not filled in
         exits[str(e['colour']).lower()] = (float(e['x']), float(e['y']))
-    return {'arena_size': size, 'starts': starts, 'exits': exits,
-            'check_points': info.get('check_points') or []}
+    corners = dict((str(k).upper(), str(v).lower()) for k, v in (info.get('corner_colours') or {}).items())
+    obstacles = []
+    for o in info.get('obstacles') or []:
+        t = str(o.get('type', 'box'))
+        sx = float(o.get('sx', 0.35))
+        obstacles.append({'type': t, 'x': float(o['x']), 'y': float(o['y']),
+                          'yaw': math.radians(float(o.get('yaw', 0.0))),
+                          'sx': sx, 'sy': float(o.get('sy', sx)), 'h': float(o.get('h', 0.5))})
+    return {'arena_size': size, 'starts': starts, 'exits': exits, 'corner_colours': corners,
+            'obstacles': obstacles, 'check_points': info.get('check_points') or []}
+
+
+def corner_for(name, course):
+    """start_corner given as a corner (SW/SE/NE/NW) or as the zone's colour (needs corner_colours)."""
+    n = str(name).strip()
+    if n.upper() in ('SW', 'SE', 'NE', 'NW'):
+        return n.upper()
+    for k, v in ((course or {}).get('corner_colours') or {}).items():
+        if v == n.lower():
+            return k
+    raise ValueError('start_corner %r: not SW/SE/NE/NW and not a colour in the course file' % name)
+
+
+def gate_colours(course, default=('red', 'blue', 'green', 'yellow')):
+    """Zone colours in the order SW, SE, NE, NW: from the course file if it has them."""
+    cc = (course or {}).get('corner_colours') or {}
+    if all(k in cc for k in ('SW', 'SE', 'NE', 'NW')):
+        return [cc[k] for k in ('SW', 'SE', 'NE', 'NW')]
+    return list(default)
+
+
+def course_prior(course, res=0.05):
+    """PriorMap (arena frame) of the course file's fixed obstacles plus the walls."""
+    from .prior_map import PriorMap
+    pm = PriorMap.from_layout({'arena': course['arena_size'], 'obstacles': course['obstacles'],
+                               'seed': 'course file'}, res=res, walls=True)
+    pm.meta = {'frame': 'arena', 'source': 'course file obstacles (%d)' % len(course['obstacles'])}
+    return pm

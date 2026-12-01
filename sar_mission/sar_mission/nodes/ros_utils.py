@@ -62,6 +62,16 @@ def prior_from_params(node, arena):
     if not path:
         return None
     from ..core.prior_map import PriorMap
+    if path == 'course':
+        from ..core.course import course_prior
+        course = course_from_params(node)
+        if not course or not course['obstacles']:
+            node.get_logger().error('prior_map:=course but the course file has no obstacles -> running WITHOUT the map')
+            return None
+        pm = course_prior(course, res=float(param(node, 'prior_resolution', 0.05)))
+        node.get_logger().info('prior map from the course file: %d obstacles, %d obstacle cells'
+                               % (len(course['obstacles']), int(pm.occ.sum())))
+        return pm
     try:
         pm = PriorMap.from_files(path, arena_size=(arena.size_x, arena.size_y),
                                  res=float(param(node, 'prior_resolution', 0.05)))

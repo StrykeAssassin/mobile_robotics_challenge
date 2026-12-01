@@ -67,9 +67,13 @@ class MissionManager(Node):
         else:
             lanes = W.lanes(self.arena, self.arena.start, n_lanes=n_lanes, overrun=overrun, axis=axis)
             ring = lambda xy, hd: W.ring(self.arena, xy, hd, inset=inset, mid_pull=pull)
-        colours = list(U.param(self, 'gate_colours', ['red', 'blue', 'green', 'yellow']))
-        gates = W.default_gates(self.arena, U.param(self, 'gate_layout', 'corners'), colours=tuple(colours))
         course = U.course_from_params(self)
+        colours = list(U.param(self, 'gate_colours', ['yellow', 'blue', 'green', 'red']))
+        if course and course.get('corner_colours'):
+            from ..core.course import gate_colours
+            colours = gate_colours(course, colours)
+        self.get_logger().info('zone colours SW, SE, NE, NW: %s' % ', '.join(colours))
+        gates = W.default_gates(self.arena, U.param(self, 'gate_layout', 'corners'), colours=tuple(colours))
         if course and course['exits']:
             gates.update(course['exits'])
             self.get_logger().info('exits from the course file: %s' % course['exits'])
@@ -79,14 +83,15 @@ class MissionManager(Node):
                  'inspect_budget', 'inspect_dwell', 'view_distance', 'pre_distance', 'gate_tolerance',
                  'gate_half_size', 'min_targets_for_shortcut', 'jump_threshold', 'jump_speed', 'wp_block_time',
                  'expected_cards', 'good_conf', 'route_inspect', 'cheap_dist', 'revisit_dwell', 'creep',
-                 'visit_extra', 'mopup_margin', 'geofence_margin', 'exit_approach_dist', 'mopup_visits', 'mat_max_offset', 'turn_back_on_block', 'gate_stop_dist', 'gate_stop_time',
+                 'visit_extra', 'mopup_margin', 'geofence_margin', 'exit_approach_dist', 'mopup_visits', 'mat_max_offset', 'turn_back_on_block', 'gate_stop_dist', 'gate_stop_time', 'exit_corridor_clear',
                  'exit_via_route']
         defaults = MissionParams()
         kw = dict((n, type(getattr(defaults, n))(U.param(self, n, getattr(defaults, n)))) for n in names)
         kw['start_on'] = U.param(self, 'start_on', 'motion')
         self.grid = None
+        corridor = (lambda x, y: prior.clearance(x, y)) if prior is not None else None
         self.logic = MissionLogic(MissionParams(**kw), self.arena, lanes, ring, gates, clear_fn=self._clear,
-                                  exit_lap_builder=exit_lap, exit_turn_builder=exit_turn)
+                                  exit_lap_builder=exit_lap, exit_turn_builder=exit_turn, corridor_fn=corridor)
         self.pose = None
         self.targets = []
         self.candidates = []

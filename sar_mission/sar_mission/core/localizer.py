@@ -239,3 +239,33 @@ class MapLocalizer(object):
     def corrected(self, raw):
         """Corrected pose in the odom (start) frame: what every other node should use."""
         return compose(self.C, raw)
+
+
+def start_corner_scores(prior_map, arena_size, scan, inset=0.75, heading='edge', sensor_offset=(0.2, 0.0),
+                        sigma=0.12, max_range=4.5, xy=(-0.2, 0.0, 0.2), yaw_deg=(-6.0, -3.0, 0.0, 3.0, 6.0)):
+    """Before the car moves: how well does this scan fit the map from each corner's start mark?
+    Returns {corner: fraction of beams the map explains} (best over small offsets around each mark,
+    since the car is never exactly on it). With only the walls, SW/NE (and SE/NW) look the same."""
+    from .geometry import start_pose_from_corner
+    ang = scan.angles()
+    r = np.asarray(scan.ranges, dtype=float)
+    ok = np.isfinite(r) & (r > scan.range_min) & (r < min(max_range, scan.range_max - 0.05))
+    if np.count_nonzero(ok) < 8:
+        return {}
+    ang, r = ang[ok], r[ok]
+    bx = sensor_offset[0] + r * np.cos(ang)
+    by = sensor_offset[1] + r * np.sin(ang)
+    out = {}
+    for corner in ('SW', 'SE', 'NE', 'NW'):
+        s = start_pose_from_corner(corner, arena_size, inset, heading)
+        best = 0.0
+        for dx in xy:
+            for dy in xy:
+                for dyaw in yaw_deg:
+                    yaw = s.yaw + math.radians(dyaw)
+                    c, sn = math.cos(yaw), math.sin(yaw)
+                    ex = s.x + dx + c * bx - sn * by
+                    ey = s.y + dy + sn * bx + c * by
+                    best = max(best, float(np.mean(prior_map.dist_at(ex, ey) < 2.0 * sigma)))
+        out[corner] = round(best, 3)
+    return out

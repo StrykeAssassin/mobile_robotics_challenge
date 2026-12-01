@@ -216,3 +216,60 @@ def test_ply_converter_with_markers(tmp_path):
     pm = local.transformed(T, 10.0, 0.05)
     assert pm.lookup(np.array([3.3]), np.array([4.3]))[0] == OCC
     assert pm.lookup(np.array([6.0]), np.array([2.0]))[0] == FREE
+
+
+SQUASH = os.path.join(os.path.dirname(__file__), '..', 'config', 'course_squash.yaml')
+
+
+def test_squash_course_file_from_the_scan():
+    from sar_mission.core.course import corner_for, course_prior, gate_colours
+    c = load_course(SQUASH)
+    assert len(c['obstacles']) == 10
+    # red and blue are diagonal on the real court (the old red-blue-green-yellow order was wrong)
+    cols = gate_colours(c)
+    assert cols == ['yellow', 'blue', 'green', 'red']
+    assert corner_for('yellow', c) == 'SW' and corner_for('Red', c) == 'NW' and corner_for('ne', c) == 'NE'
+    with pytest.raises(ValueError):
+        corner_for('purple', c)
+    # the measured start marks agree with the code's default start poses (heading along the long wall)
+    for k, p in c['starts'].items():
+        d = start_pose_from_corner(k, c['arena_size'], 0.75, 'edge')
+        assert abs(p.x - d.x) < 0.05 and abs(p.y - d.y) < 0.05
+        assert abs(math.atan2(math.sin(p.yaw - d.yaw), math.cos(p.yaw - d.yaw))) < 0.05
+    pm = course_prior(c)
+    for o in c['obstacles']:
+        assert pm.lookup(o['x'], o['y']) == OCC
+
+
+def test_start_corner_check_finds_the_real_corner():
+    from sar_mission.core.localizer import start_corner_scores
+    from sar_mission.core.course import course_prior
+    c = load_course(SQUASH)
+    lay = L.generate_challenge(seed=3, arena=tuple(c['arena_size']), obstacles=c['obstacles'],
+                               gate_colours=('yellow', 'blue', 'green', 'red'))
+    lay['boards'] = []                       # cards are not on the map; keep the test about the map
+    pm = course_prior(c)
+    for corner in ('SW', 'SE', 'NE', 'NW'):
+        s = start_pose_from_corner(corner, c['arena_size'], 0.75, 'edge')
+        cam = Pose2D(s.x + 0.08 + 0.2 * math.cos(s.yaw), s.y - 0.05 + 0.2 * math.sin(s.yaw), s.yaw + math.radians(2))
+        sc = start_corner_scores(pm, c['arena_size'], _scan(lay, cam), sensor_offset=(0.2, 0.0))
+        best = max(sc, key=sc.get)
+        assert best == corner, (corner, sc)
+        # the mirrored corners (wall on the other side) never come close
+        mirror = {'SW': 'NW', 'NW': 'SW', 'SE': 'NE', 'NE': 'SE'}[corner]
+        assert sc[corner] - sc[mirror] > 0.15, (corner, sc)
+
+
+def test_exit_corridors_on_the_scanned_court():
+    """Exits go in along the end walls: the long-wall corridors have cones and a box in them."""
+    from sar_mission.core.course import course_prior
+    c = load_course(SQUASH)
+    pm = course_prior(c)
+    arena = ArenaFrame(start_pose_from_corner('SW', c['arena_size'], 0.75), c['arena_size'])
+    m = MissionLogic(MissionParams(), arena, [(1.0, 1.0)], lambda xy, hd: [(1.0, 1.0)], {'blue': (8.97, 0.75)},
+                     corridor_fn=lambda x, y: pm.clearance(x, y))
+    for bx, by in ((0.75, 0.75), (8.97, 0.75), (8.97, 5.63)):
+        along_long = (1.0 if bx > 4 else -1.0, 0.0)
+        along_end = (0.0, 1.0 if by > 3 else -1.0)
+        assert m.corridor_clearance(bx, by, along_end, 4.6) >= 0.45
+        assert m.corridor_clearance(bx, by, along_long, 4.6) < 0.45

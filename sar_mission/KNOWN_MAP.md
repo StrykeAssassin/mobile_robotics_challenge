@@ -17,6 +17,39 @@ the truth**:
 
 Without `prior_map`, everything runs exactly as before (explore from scratch).
 
+## 0. The squash court: the scan is already in the repo (2 Dec)
+
+`config/course_squash.yaml` was made from the Modelar scan "Scan 1" with
+`tools/scan_to_course.py`. It holds the zone colours, the four start marks, the exits and the
+**10 fixed pieces** (6 boxes, 4 cones; picture: run the tool with `--preview`). The launch file
+loads it by default, so `start_corner:=yellow` works and the exits have the right colours.
+Known-map mode needs no map files any more:
+
+```bash
+ros2 launch sar_mission car.launch.py start_corner:=yellow prior_map:=course
+```
+
+**Check the corner colours on the court once (5 s):** back to the glass wall, facing the front wall
+with the red tin line: yellow = back right, red = back left, green = front left, blue = front right.
+If it is the other way round, the scan came out mirrored: re-run the tool with `--mirror
+--sw-colour red`. (The old `gate_colours` in car.yaml, red-blue-green-yellow, was wrong either way:
+red and blue are diagonally opposite.)
+
+**After the TA rebuilds the course,** re-scan with Modelar, export PLY, and on the laptop:
+
+```bash
+python3 tools/scan_to_course.py "Scan 2.ply" --out config/course_squash.yaml --preview scan2.png
+```
+
+About 5 s for a 700 MB scan. Open the preview: every piece should have a yellow outline and
+nothing else should (wall slivers from a doubled wall are dropped). Commit the yaml; the car pulls it.
+
+**Start check with the map:** before the car moves, the localizer compares the first scans with the
+map seen from each corner's start mark and logs `START CHECK (map) OK / FAILED / UNSURE` with the
+colours, e.g. `FAILED: the view fits NW (red) best, not start_corner SW (yellow)`. UNSURE means
+nothing on the map is in view (only the long wall), so it can't tell the diagonal corner apart; the
+wall-side check (`START CHECK OK`) still covers the mirrored corner.
+
 ## 1. Make the map (once, then re-check after rebuilds)
 
 ```bash
