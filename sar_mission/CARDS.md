@@ -70,6 +70,48 @@ outline (on the real cards the star sits right on the corner); green's hue was m
 ZED shows it (paler and more blue-green than the phone photos); the figure's arm can no longer be
 read as a red star. Synthetic bench after the change: whole frame 57% → 66%, 0 false alarms.
 
+## Real ZED test, all 12 card designs (1-2 Dec)
+
+Twelve ZED recordings, mostly in the squash court (one per card design and star colour), one frame
+per second from the left camera: 2364 frames, cards from about 50 px (~4.5 m) to full frame.
+
+| Recording | Card found | Wrong class | Star right / wrong |
+|---|---|---|---|
+| HOSTAGE cartoon | 131 / 170 | 0 | — |
+| HOSTAGE clipart | 161 / 186 | 0 | — |
+| HOSTAGE photo | 102 / 190 | 0 | — |
+| INJURED cartoon | 162 / 188 | 0 | — |
+| INJURED photo | 166 / 192 | 0 | — |
+| THREAT cartoon (the 27 Nov `hostage1` clip: it is a THREAT card) | 136 / 152 | 0 | — |
+| THREAT photo | 181 / 195 | 0 | — |
+| SAFE no star | 186 / 205 | 0 | 187 / 0 |
+| SAFE red star | 187 / 244 | 0 | 108 / 79 → **180 / 7** |
+| SAFE yellow star | 187 / 243 | 0 | 180 / 7 |
+| SAFE green star (office) | 102 / 137 | 0 | 83 / 19 |
+| SAFE blue star | 245 / 262 | 0 | 230 / 15 |
+| **All** | **1946 / 2364 (82%)** | **0** | |
+
+- **No frame gave a wrong class**, in any recording.
+- **Misses are frames without a readable card**: the card being placed or moved by hand, someone
+  standing in front of it, the camera's first frames (over-exposed or green before the exposure
+  settles), the card cut off by the frame edge or very far. Counting only frames where the card was
+  found a second before and a second after (so it was visible), 94-98% are found at every size:
+  96% at 50-100 px, 94-98% above.
+- **Star colours were the one real fix.** In the court's light the red star reads at a hue of about
+  8° (38° in the office), so far red stars came out as "no star". The colour centres now sit
+  between the two venues (red 20°, yellow 106°, green 158°, blue -80°). Red: 108 → 180 right.
+  A wrong star colour is rare (5 frames in 1091) and the tracker votes over many frames.
+- The photo-realistic HOSTAGE card is the hardest (54%): grey picture, white border on a white wall.
+  A search for the dark picture itself found 4 more of its frames, 17 overall, but cost 30-60% more
+  time and gave one wrong class, so it was left out.
+
+`test/test_real_cards.py` checks one far (~70-110 px) and one near crop of every design and star
+colour from these recordings (22 crops in `test/data/real_cards/`). To score new recordings:
+
+```bash
+python3 tools/eval_card_videos.py ~/captures/*.mp4        # class and star from the file names
+```
+
 ## Reference photos (`cards/`)
 
 One file per card: `CLASS[_STARCOLOUR]_anything.png`, e.g. `SAFE_blue_01.png`,
@@ -84,7 +126,7 @@ reference lowers the score of the real card and can fake a star colour.
 
 ### Photos that would help most
 
-1. **From the ZED itself**, not a phone: run `ros2 run sar_mission dataset_capture` (or record a
+1. Done (1-2 Dec, all 12 designs; see above). For more: **from the ZED itself**, not a phone: run `ros2 run sar_mission dataset_capture` (or record a
    bag of `/zed/zed_node/rgb/image_rect_color/compressed`) while the car looks at each card from
    1, 2, 3 and 4 m, straight on and turned ~45°. This is the real test set.
 2. **Every card design that exists.** If the organisers have more designs than the 12 photographed

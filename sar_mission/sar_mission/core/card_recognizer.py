@@ -648,7 +648,7 @@ def _card_shaped(q):
 # between the phone photos (140) and real ZED frames (160-173), where colours come out paler.
 # Skin (the raised fist) also sits near red; it is kept out because its blob reaches the left side of
 # the star box (the arm comes in from the figure), while the star sits in the corner.
-STAR_ANGLES = {'red': 38.0, 'yellow': 99.0, 'green': 152.0, 'blue': -81.0}
+STAR_ANGLES = {'red': 20.0, 'yellow': 106.0, 'green': 158.0, 'blue': -80.0}   # office 27 Nov + squash court 1 Dec
 STAR_BOX = (0.0, 0.36, 0.55, 1.0)          # y0, y1, x0, x1 as fractions of the card
 
 
