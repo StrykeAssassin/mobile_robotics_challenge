@@ -11,6 +11,7 @@ Useful switches:
   mission:=false    everything except mission_manager (publish /sar/route yourself for tests)
   test_mode:=true   short practice run: same code, but the search ends at 40 s, the exit is forced at
                     60 s and the car stops at 90 s after it first moves (the real run caps at 590 s)
+  odom_guard:=false raw ZED odometry, no jump removal (the localizer node is then not started)
   bag:=false        don't record (default: a small rosbag to ~/bags/mission_<MMDD_HHMMSS>, no images)
 
 Known-map mode (KNOWN_MAP.md): give the saved course map, and ideally the tape measurements:
@@ -34,7 +35,7 @@ from launch_ros.actions import Node
 # Small topics only (no images): enough to replay what the car saw and did (tools/bag_report.py)
 BAG_TOPICS = ['/zed/zed_node/odom', '/zed/zed_node/imu/data', '/tf', '/tf_static', '/sar/scan', '/sar/floor',
               '/sar/grid', '/sar/path', '/sar/route', '/sar/state', '/sar/driver_status', '/sar/targets',
-              '/sar/detections', '/sar/exit', '/cmd_vel']
+              '/sar/detections', '/sar/exit', '/cmd_vel', '/sar/odom', '/sar/tracking_ok', '/sar/loc_status']
 
 
 def _nodes(context):
@@ -48,17 +49,23 @@ def _nodes(context):
         # practice run with a hard time cap (seconds from the first move): search, exit, stop
         over.update({'lanes_end': 30.0, 'ring_end': 40.0, 'forced_exit': 60.0, 'estop': 90.0})
     known = bool(prior)
+    guard = LaunchConfiguration('odom_guard').perform(context).lower() in ('true', '1', 'yes')
     if known:
-        over.update({'prior_map': prior, 'odom_topic': '/sar/odom', 'odom_frame': 'sar_map'})
+        over.update({'prior_map': prior})
+    if known or guard:
+        # every node runs on the localizer's corrected odometry: ZED jumps out (+ map correction)
+        over.update({'odom_topic': '/sar/odom', 'odom_frame': 'sar_map'})
     p = [params, over]
     det = LaunchConfiguration('detector').perform(context).lower() in ('true', '1', 'yes')
     mis = LaunchConfiguration('mission').perform(context).lower() in ('true', '1', 'yes')
     nodes = [Node(package='sar_mission', executable='depth_scan', parameters=[params, {'start_corner': corner}],
                   output='screen')]
-    if known:
+    if known or guard:
         nodes.append(Node(package='sar_mission', executable='localizer',
-                          parameters=[params, {'start_corner': corner, 'course_file': course, 'prior_map': prior}],
+                          parameters=[params, {'start_corner': corner, 'course_file': course, 'prior_map': prior,
+                                               'odom_guard': guard}],
                           output='screen'))
+    if known:
         nodes.append(Node(package='sar_mission', executable='map_diff', parameters=p, output='screen'))
     if det:
         nodes.append(Node(package='sar_mission', executable='board_detector', parameters=p, output='screen'))
@@ -77,6 +84,8 @@ def generate_launch_description():
         DeclareLaunchArgument('launch_zed', default_value='false'),
         DeclareLaunchArgument('prior_map', default_value='', description='saved course map .yaml (known-map mode)'),
         DeclareLaunchArgument('course_file', default_value='', description='course_measurements.yaml'),
+        DeclareLaunchArgument('odom_guard', default_value='true',
+                              description='remove ZED tracking jumps (localizer node); false = raw ZED odometry'),
         DeclareLaunchArgument('test_mode', default_value='false', description='short run: car stops 90 s after it first moves'),
         DeclareLaunchArgument('bag', default_value='true', description='record a small rosbag of the run'),
         OpaqueFunction(function=_nodes),

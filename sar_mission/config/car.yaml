@@ -57,6 +57,8 @@ depth_scan:
     max_height: 0.8
     unknown_fraction: 0.4       # >40% missing depth close in front -> treat as blocked
     unknown_range: 1.2
+    unknown_near_min: 0.4       # the hole check looks at the floor 0.4-1.5 m ahead; keep it above the ZED
+                                # wrapper's depth min_depth (0.3), closer floor never has depth
     max_rate: 10.0
 
 path_planner:
@@ -90,6 +92,17 @@ localizer:
     raw_odom_frame: "odom"
     map_frame: "sar_map"
     scan_frame: "zed_left_camera_frame"
+    # odometry guard (on by default, also without a map): the ZED pose jumps near walls (1 Dec bags:
+    # a 12.5 deg turn the gyro didn't see, height +1.6 m on a flat floor). A jump = the odometry turns
+    # more than guard_yaw_tol_deg (+15% of the gyro's turn) away from the gyro within guard_window s,
+    # or changes height by more than guard_z_tol. The pose is then dead-reckoned on the gyro, and
+    # /sar/tracking_ok goes False for guard_hold s: the mapper and planner skip scans meanwhile.
+    imu_topic: "/zed/zed_node/imu/data"
+    guard_window: 1.0
+    guard_yaw_tol_deg: 3.0
+    guard_z_tol: 0.10
+    guard_hold: 2.0
+    guard_v_max: 0.6            # m/s: a jump moves the pose faster than the car can drive
     n_particles: 300
     sigma_hit: 0.12             # m: how close a scan point must be to a mapped obstacle to count
     z_hit: 0.75                 # the rest is 'unexplained' (cards, moved pieces): rebuilt course

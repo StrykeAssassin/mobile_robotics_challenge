@@ -35,6 +35,7 @@ class DepthScan(Node):
         self.range_max = float(U.param(self, 'range_max', 6.0))
         self.unknown_frac = float(U.param(self, 'unknown_fraction', 0.4))
         self.unknown_range = float(U.param(self, 'unknown_range', 1.2))
+        self.unknown_near_min = float(U.param(self, 'unknown_near_min', 0.4))
         self.scan_frame = U.param(self, 'scan_frame', 'zed_left_camera_frame')
         self.min_period = 1.0 / float(U.param(self, 'max_rate', 10.0))
         self.ema = float(U.param(self, 'floor_smoothing', 0.5))
@@ -93,7 +94,8 @@ class DepthScan(Node):
         amin, inc, ranges = pseudo_scan(pts, n, d, self.n_bins, self.fov, self.hmin0, self.hmin_slope,
                                         self.hmax, range_max=self.range_max)
         holes = missing_depth_fraction(missing, grid_uv, fx, cx, cy, fy, self.cam_height,
-                                       n_bins=self.n_bins, fov_deg=self.fov)
+                                       n_bins=self.n_bins, fov_deg=self.fov, plane=self.plane,
+                                       near_min=self.unknown_near_min)
         ranges = np.where((holes > self.unknown_frac) & ~(ranges < self.unknown_range), self.unknown_range, ranges)
 
         scan = LaserScan()

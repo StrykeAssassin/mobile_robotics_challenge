@@ -9,6 +9,9 @@
 
 auto_mapper:
   ros__parameters:
+    open_range: 2.0             # a direction with no depth at all (blank wall) clears only 2 m (was 3)
+    clip_to_arena: true         # map only inside the court walls (+ clip_margin): needs the right start_corner
+    clip_margin: 0.3
     cmd_topic: "/cmd_vel"
     phases: ["ring", "ring", "ring_rev", "frontiers"]   # small court: no lanes (their U-turns hit the walls)
     ring_inset: 1.5             # loop 1.5 m from the walls (as the mission's ring)

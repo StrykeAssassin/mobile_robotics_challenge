@@ -1,7 +1,11 @@
-"""localizer: keeps the robot's position honest against the saved course map (known-map mode).
+"""localizer: keeps the robot's position honest: ZED tracking jumps out, and (known-map mode) drift
+corrected against the saved course map.
 
-Subscribes: raw odometry (ZED, raw_odom_topic), /sar/scan (depth pseudo-scan)
+Subscribes: raw odometry (ZED, raw_odom_topic), the ZED IMU (imu_topic), /sar/scan (depth pseudo-scan)
 Publishes:  /sar/odom          corrected odometry, frame `map_frame` (default sar_map)
+            /sar/tracking_ok   Bool: False while the ZED tracking looks wrong (a jump the gyro didn't
+                               see, or a height change on the flat floor). Mapper and planner skip
+                               scans meanwhile; the pose is dead-reckoned on the gyro (core/tracking_check).
             TF odom -> sar_map  the correction, so every TF lookup in sar_map stays consistent
             /sar/loc_status    JSON: tracking / holding, particle spread, fraction of the scan the
                                map explains, current correction
@@ -17,13 +21,14 @@ the scan doesn't match the map well, e.g. right after a big change in the course
 from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from sensor_msgs.msg import LaserScan
-from std_msgs.msg import String
+from sensor_msgs.msg import Imu, LaserScan
+from std_msgs.msg import Bool, String
 import tf2_ros
 
 from ..core.geometry import Pose2D, quat_from_yaw
-from ..core.localizer import LocalizerParams, MapLocalizer, inverse, relative
+from ..core.localizer import LocalizerParams, MapLocalizer, compose, inverse, relative
 from ..core.scan_utils import Scan
+from ..core.tracking_check import OdomGuard, TrackingCheck
 from . import ros_utils as U
 
 
@@ -42,9 +47,22 @@ class Localizer(Node):
         kw = dict((n, type(getattr(d, n))(U.param(self, n, getattr(d, n)))) for n in names)
         self.enabled = self.prior is not None
         self.loc = MapLocalizer(self.prior, self.arena, LocalizerParams(**kw)) if self.enabled else None
+        self.guard = None
+        if bool(U.param(self, 'odom_guard', True)):
+            chk = TrackingCheck(window=float(U.param(self, 'guard_window', 1.0)),
+                                yaw_tol_deg=float(U.param(self, 'guard_yaw_tol_deg', 3.0)),
+                                z_tol=float(U.param(self, 'guard_z_tol', 0.10)),
+                                hold=float(U.param(self, 'guard_hold', 2.0)))
+            self.guard = OdomGuard(Pose2D, chk, v_max=float(U.param(self, 'guard_v_max', 0.6)))
+            self.create_subscription(Imu, U.param(self, 'imu_topic', '/zed/zed_node/imu/data'), self.on_imu,
+                                     U.SENSOR_QOS)
+        self.ok_pub = self.create_publisher(Bool, '/sar/tracking_ok', U.RELIABLE_QOS)
+        self.was_ok = True
         if not self.enabled:
-            self.get_logger().error('no prior_map: publishing the raw odometry unchanged on /sar/odom')
+            self.get_logger().info('no prior_map: /sar/odom = ZED odometry %s'
+                                   % ('with tracking jumps removed' if self.guard else 'unchanged'))
         self.raw = None
+        self.raw_zed = None
         self.offset = None
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
@@ -57,8 +75,24 @@ class Localizer(Node):
         self.create_timer(1.0, self.publish_status)
         self.get_logger().info('localizer ready (start %s)' % self.arena.start)
 
+    def on_imu(self, msg):
+        self.guard.add_gyro(msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec, msg.angular_velocity.z)
+
     def on_odom(self, msg):
         raw, _ = U.pose_from_odom(msg)
+        self.raw_zed = raw
+        if self.guard is not None:
+            t = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+            raw = self.guard.update(t, raw, msg.pose.pose.position.z)
+            ok = not self.guard.bad
+            if ok != self.was_ok:
+                if not ok:
+                    self.get_logger().warn('ZED tracking jumped (%s): dead-reckoning on the gyro, mapping paused'
+                                           % self.guard.check.last_reason)
+                else:
+                    self.get_logger().info('tracking good again (%d jumps so far)' % self.guard.n_jumps)
+                self.was_ok = ok
+            self.ok_pub.publish(Bool(data=ok))
         self.raw = raw
         if self.enabled:
             self.loc.predict(raw, msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec)
@@ -77,8 +111,8 @@ class Localizer(Node):
         out.pose.pose.orientation.z, out.pose.pose.orientation.w = qz, qw
         out.twist = msg.twist
         self.odom_pub.publish(out)
-        # TF: pose of sar_map in odom = C^-1
-        Ci = inverse(C)
+        # TF: pose of sar_map in odom = T^-1, T = the whole correction (guard and map): pose = T o zed
+        Ci = inverse(compose(pose, inverse(self.raw_zed)))
         tf = TransformStamped()
         tf.header.stamp = msg.header.stamp
         tf.header.frame_id = self.odom_frame
@@ -94,8 +128,8 @@ class Localizer(Node):
             return
         if self.offset is None or self.offset[2] < 5:
             frame = self.scan_frame or msg.header.frame_id
-            sp = U.sensor_pose(self.tf_buffer, self.odom_frame, frame, self.raw, self.sensor_offset)
-            rel = relative(self.raw, sp)
+            sp = U.sensor_pose(self.tf_buffer, self.odom_frame, frame, self.raw_zed, self.sensor_offset)
+            rel = relative(self.raw_zed, sp)
             n = 0 if self.offset is None else self.offset[2]
             self.offset = (rel.x, rel.y, n + 1)
         if not self.loc.needs_update(self.raw):
@@ -103,7 +137,10 @@ class Localizer(Node):
         self.loc.correct(self.raw, Scan.from_msg(msg), (self.offset[0], self.offset[1]))
 
     def publish_status(self):
-        st = dict(self.loc.status) if self.enabled else {'state': 'disabled (no prior map)'}
+        st = dict(self.loc.status) if self.enabled else {'state': 'no prior map'}
+        if self.guard is not None:
+            st['tracking_ok'] = not self.guard.bad
+            st['tracking_jumps'] = self.guard.n_jumps
         self.status_pub.publish(U.json_msg(st))
         if self.enabled and st.get('state') == 'holding':
             self.get_logger().warn('localizer holding (scan does not match the map well): %s' % st,

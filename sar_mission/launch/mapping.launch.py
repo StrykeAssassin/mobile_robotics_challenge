@@ -35,7 +35,8 @@ from launch_ros.actions import Node
 # the Jetson's disk. bag_images:=true adds the JPEG-compressed colour image (~2-4 MB/s).
 BAG_TOPICS = ['/zed/zed_node/odom', '/zed/zed_node/imu/data', '/zed/zed_node/rgb/camera_info', '/tf',
               '/tf_static', '/sar/scan', '/sar/floor', '/sar/grid', '/sar/path', '/sar/mapper_status',
-              '/cmd_vel', '/map', '/rtabmap/mapGraph', '/rtabmap/info']
+              '/cmd_vel', '/map', '/rtabmap/mapGraph', '/rtabmap/info', '/sar/odom', '/sar/tracking_ok',
+              '/sar/loc_status']
 IMAGE_TOPICS = ['/zed/zed_node/rgb/image_rect_color/compressed']
 RTAB_EXTRA = '--Grid/RangeMax 4.0 --Grid/RayTracing true'
 
@@ -45,6 +46,8 @@ def generate_launch_description():
     # car.yaml first (camera, floor, arena, car, depth_scan: one place for them), then mapping.yaml
     params = [os.path.join(share, 'config', 'car.yaml'), os.path.join(share, 'config', 'mapping.yaml')]
     over = params + [{'start_corner': LaunchConfiguration('start_corner')}]
+    # the mapper runs on the localizer's guarded odometry (ZED tracking jumps removed)
+    guarded = over + [{'odom_topic': '/sar/odom', 'odom_frame': 'sar_map'}]
     stamp = time.strftime('%m%d_%H%M%S')   # a new bag folder every run: ros2 bag refuses an existing one
     actions = [
         DeclareLaunchArgument('start_corner', default_value='SW'),
@@ -60,8 +63,10 @@ def generate_launch_description():
         Node(package='sar_mission', executable='depth_scan', parameters=over, output='screen'),
         # give the ZED and RTAB-Map time to initialise (IMU, first keyframe) before the car moves
         TimerAction(period=15.0, actions=[
-            Node(package='sar_mission', executable='auto_mapper', parameters=over, output='screen',
+            Node(package='sar_mission', executable='auto_mapper', parameters=guarded, output='screen',
                  condition=IfCondition(LaunchConfiguration('drive')))]),
+        Node(package='sar_mission', executable='localizer', parameters=over + [{'prior_map': '', 'odom_guard': True}],
+             output='screen'),
         ExecuteProcess(cmd=['ros2', 'bag', 'record', '-o',
                             os.path.expanduser('~/bags/mapping_run_' + stamp)] + BAG_TOPICS,
                        output='screen', condition=IfCondition(LaunchConfiguration('bag'))),

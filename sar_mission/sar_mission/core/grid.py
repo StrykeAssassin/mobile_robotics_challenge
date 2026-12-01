@@ -64,8 +64,9 @@ class LiveGrid(object):
         return (r >= 0) & (r < self.n) & (c >= 0) & (c < self.n)
 
     # --- update ------------------------------------------------------------------------------
-    def update(self, pose, scan, max_range=5.0):
-        """Integrate one scan taken at Pose2D `pose` (sensor pose in odom)."""
+    def update(self, pose, scan, max_range=5.0, keep=None):
+        """Integrate one scan taken at Pose2D `pose` (sensor pose in odom).
+        keep(xs, ys) -> bool mask: only cells it accepts are changed (e.g. inside the court walls)."""
         a = scan.angles() + pose.yaw
         r = scan.ranges.astype(float)
         # +inf = nothing within range (depth_scan and LiDARs both report open space this way):
@@ -83,6 +84,9 @@ class LiveGrid(object):
         mask = steps[None, :] <= r_free[:, None]
         fx = (pose.x + ca[:, None] * steps[None, :])[mask]
         fy = (pose.y + sa[:, None] * steps[None, :])[mask]
+        if keep is not None and fx.size:
+            m = keep(fx, fy)
+            fx, fy = fx[m], fy[m]
         fr, fc = self.to_cell(fx, fy)
         ok = self.in_bounds(fr, fc)
         if np.any(ok):
@@ -95,6 +99,9 @@ class LiveGrid(object):
 
         hx = pose.x + ca[hit] * r[hit]
         hy = pose.y + sa[hit] * r[hit]
+        if keep is not None and hx.size:
+            m = keep(hx, hy)
+            hx, hy = hx[m], hy[m]
         hr, hc = self.to_cell(hx, hy)
         ok = self.in_bounds(hr, hc)
         if np.any(ok):

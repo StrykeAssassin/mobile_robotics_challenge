@@ -9,6 +9,7 @@ import numpy as np
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from rclpy.node import Node
 from sensor_msgs.msg import LaserScan
+from std_msgs.msg import Bool
 import tf2_ros
 
 from ..core.grid import LiveGrid
@@ -32,6 +33,10 @@ class PathPlanner(Node):
             n = self.grid.seed_prior(prior, arena)
             self.get_logger().info('grid seeded from the prior map: %d obstacle cells' % n)
         self.max_range = float(U.param(self, 'grid_max_range', 5.0))
+        # off by default in the mission: with a wrong start corner it would hide real walls
+        self.keep = arena.keep_mask(float(U.param(self, 'clip_margin', 0.3))) \
+            if bool(U.param(self, 'clip_to_arena', False)) else None
+        self.tracking_ok = True
         self.planner = RoutePlanner(self.grid, coarse_factor=int(U.param(self, 'plan_coarse_factor', 2)),
                                     inflation=float(U.param(self, 'inflation', 0.4)))
         self.pose = None
@@ -43,6 +48,7 @@ class PathPlanner(Node):
         self.create_subscription(Odometry, U.param(self, 'odom_topic', '/zed/zed_node/odom'), self.on_odom,
                                  U.SENSOR_QOS)
         self.create_subscription(Path, '/sar/route', self.on_route, U.RELIABLE_QOS)
+        self.create_subscription(Bool, '/sar/tracking_ok', self.on_tracking, U.RELIABLE_QOS)
         self.path_pub = self.create_publisher(Path, '/sar/path', U.RELIABLE_QOS)
         self.grid_pub = self.create_publisher(OccupancyGrid, '/sar/grid', U.RELIABLE_QOS)
         self.create_timer(float(U.param(self, 'replan_period', 1.0)), self.replan)
@@ -52,8 +58,11 @@ class PathPlanner(Node):
     def on_odom(self, msg):
         self.pose, _ = U.pose_from_odom(msg)
 
+    def on_tracking(self, msg):
+        self.tracking_ok = bool(msg.data)      # False: ZED tracking jumped, scans would land in the wrong place
+
     def on_scan(self, msg):
-        if self.pose is None:
+        if self.pose is None or not self.tracking_ok:
             return
         t = U.now_sec(self)
         if t - self.last_grid_update < 0.18:          # ~5 Hz is plenty for the grid
@@ -61,7 +70,7 @@ class PathPlanner(Node):
         self.last_grid_update = t
         frame = self.sensor_frame or msg.header.frame_id
         sp = U.sensor_pose(self.tf_buffer, self.odom_frame, frame, self.pose, self.sensor_offset)
-        self.grid.update(sp, Scan.from_msg(msg), self.max_range)
+        self.grid.update(sp, Scan.from_msg(msg), self.max_range, keep=self.keep)
 
     def on_route(self, msg):
         route = U.path_points(msg)

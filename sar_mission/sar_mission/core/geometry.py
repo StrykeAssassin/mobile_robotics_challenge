@@ -128,6 +128,14 @@ class ArenaFrame(object):
     def yaw_to_odom(self, yaw_arena):
         return wrap(yaw_arena - self.start.yaw)
 
+    def keep_mask(self, margin=0.3):
+        """Function (odom xs, ys arrays) -> bool mask of points inside the arena walls + margin:
+        the map never draws free space or obstacles beyond the court walls."""
+        def keep(xs, ys):
+            ax, ay = self.to_arena(xs, ys)
+            return (ax > -margin) & (ay > -margin) & (ax < self.size_x + margin) & (ay < self.size_y + margin)
+        return keep
+
     def inside(self, ax, ay, margin=0.0):
         return (-margin <= ax <= self.size_x + margin) and (-margin <= ay <= self.size_y + margin)
 

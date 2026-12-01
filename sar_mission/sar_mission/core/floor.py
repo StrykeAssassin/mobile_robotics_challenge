@@ -21,13 +21,16 @@ def depth_to_points(depth, fx, fy, cx, cy, step=4, max_range=6.0):
     """
     d = depth[::step, ::step].astype(np.float32)
     vv, uu = np.mgrid[0:depth.shape[0]:step, 0:depth.shape[1]:step]
-    valid = np.isfinite(d) & (d > 0.05) & (d < max_range)
+    measured = np.isfinite(d) & (d > 0.05)
+    valid = measured & (d < max_range)
     z = d[valid]
     u = uu[valid].astype(np.float32)
     v = vv[valid].astype(np.float32)
     x = (u - cx) * z / fx
     y = (v - cy) * z / fy
-    return np.stack([x, y, z], axis=1), np.stack([v, u], axis=1), ~valid, (vv, uu)
+    # 'missing' = no depth at all. Depth beyond max_range is a real (far) measurement, not a hole:
+    # counting it as missing made every bearing that looks down a long court read "unknown" (1 Dec).
+    return np.stack([x, y, z], axis=1), np.stack([v, u], axis=1), ~measured, (vv, uu)
 
 
 def fit_plane_lsq(pts):
@@ -143,12 +146,27 @@ def pseudo_scan(pts, n, d, n_bins=110, fov_deg=110.0, hmin0=0.03, hmin_slope=0.0
 
 
 def missing_depth_fraction(missing, grid_uv, fx, cx, cy, fy, cam_height, near=1.5, n_bins=110,
-                           fov_deg=110.0):
+                           fov_deg=110.0, plane=None, near_min=0.4):
     """Fraction of pixels with no depth, per bearing bin, in the image region where the floor
-    is closer than `near` metres. Glossy mats and glare leave holes there: treat as unknown."""
+    is closer than `near` metres. Glossy mats and glare leave holes there: treat as unknown.
+
+    plane = (n, d) of the floor in the optical frame (as depth_scan uses): the region is then the
+    pixels whose ray meets the floor between `near_min` and `near`, so a tilted camera is handled,
+    and the bottom rows, where the floor is closer than the ZED's min_depth (0.3 m) and never has
+    depth, are left out. Without a plane: the old rule (level camera, every row below the 1.5 m
+    floor line). On the car (nose up 5.6 deg, 0.13 m) that region also held the rows above the
+    horizon and the floor within 0.3 m: ~30% 'missing' on an empty court (1 Dec bags)."""
     vv, uu = grid_uv
-    v_near = cy + fy * cam_height / near
-    region = vv > v_near
+    if plane is not None:
+        n, d = plane
+        rx, ry = (uu - cx) / fx, (vv - cy) / fy          # ray with z = 1: (rx, ry, 1)
+        den = n[0] * rx + n[1] * ry + n[2]                # n . ray; < 0 = the ray goes down to the floor
+        with np.errstate(divide='ignore', invalid='ignore'):
+            t = np.where(den < -1e-6, -d / den, np.inf)   # depth (z) where the ray meets the floor
+        region = (t >= near_min) & (t < near)
+    else:
+        v_near = cy + fy * cam_height / near
+        region = vv > v_near
     ang = np.arctan2(-(uu - cx) / fx, 1.0)
     half = math.radians(fov_deg) / 2.0
     inc = 2.0 * half / n_bins

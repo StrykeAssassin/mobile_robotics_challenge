@@ -9,6 +9,7 @@ direction it will move. Every pattern ends with zero speed; Ctrl+C also sends ze
     python3 tools/response_test.py reverse_tap    # reverse, neutral, reverse (ESCs that brake first)
     python3 tools/response_test.py forward_stop   # 2.5 s forward, then stop: how far it rolls
     python3 tools/response_test.py reverse --speed -0.5
+    python3 tools/response_test.py reverse --secs 0.6   # one reverse as long as reverse_time
 
 It prints the delay from the command to the first motion, the top speed, and how far the car
 moved during and after the command (along its heading: + forward, - backward).
@@ -36,7 +37,12 @@ def main():
     ap.add_argument('--speed', type=float, default=0.3, help='|linear.x| used (W3 manual: 0.1-0.6 = slow)')
     ap.add_argument('--cmd', default='/cmd_vel')
     ap.add_argument('--odom', default='/zed/zed_node/odom')
+    ap.add_argument('--secs', type=float, default=None,
+                    help="'reverse' only: reverse for this long instead of 3 s (try car.yaml reverse_time)")
     a = ap.parse_args()
+    pattern = PATTERNS[a.pattern]
+    if a.secs is not None and a.pattern == 'reverse':
+        pattern = [(1.0, 0.0), (a.secs, -1.0), (2.5, 0.0)]
     rclpy.init()
     node = rclpy.create_node('response_test')
     pub = node.create_publisher(Twist, a.cmd, 10)
@@ -56,7 +62,7 @@ def main():
         return 1
     plan, t0, cmds = [], time.time(), []
     t = t0
-    for dur, f in PATTERNS[a.pattern]:
+    for dur, f in pattern:
         plan.append((t, t + dur, f * abs(a.speed)))
         t += dur
     try:

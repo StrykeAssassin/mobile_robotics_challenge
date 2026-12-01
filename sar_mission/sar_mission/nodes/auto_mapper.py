@@ -41,7 +41,11 @@ class AutoMapper(Node):
         turn_radius = float(U.param(self, 'turn_radius', 1.65))
         mode = U.param(self, 'steering_mode', 'three_value')
         opts = (-1.0, -0.5, 0.0, 0.5, 1.0) if mode == 'proportional' else (-1.0, 0.0, 1.0)
-        self.grid = LiveGrid(-23.0, -23.0, 46.0, 0.1)
+        self.grid = LiveGrid(-23.0, -23.0, 46.0, 0.1, open_range=float(U.param(self, 'open_range', 2.0)))
+        # only map inside the court walls (+ margin): no free space or ghost walls beyond them
+        self.keep = self.arena.keep_mask(float(U.param(self, 'clip_margin', 0.3))) \
+            if bool(U.param(self, 'clip_to_arena', True)) else None
+        self.tracking_ok = True
         self.planner = RoutePlanner(self.grid, coarse_factor=2, inflation=float(U.param(self, 'inflation', 0.45)))
         dp = DriverParams(turn_radius=turn_radius, steer_options=opts,
                           turn_radius_left=float(U.param(self, 'turn_radius_left', 0.0)),
@@ -101,6 +105,7 @@ class AutoMapper(Node):
                                  U.SENSOR_QOS)
         self.create_subscription(LaserScan, U.param(self, 'scan_topic', '/sar/scan'), self.on_scan, U.SENSOR_QOS)
         self.create_subscription(Bool, '/sar/mapper_enable', self.on_enable, U.RELIABLE_QOS)
+        self.create_subscription(Bool, '/sar/tracking_ok', self.on_tracking, U.RELIABLE_QOS)
         self.cmd_pub = self.create_publisher(Twist, U.param(self, 'cmd_topic', '/cmd_vel'), U.RELIABLE_QOS)
         self.path_pub = self.create_publisher(Path, '/sar/path', U.RELIABLE_QOS)
         self.grid_pub = self.create_publisher(OccupancyGrid, '/sar/grid', U.RELIABLE_QOS)
@@ -138,9 +143,16 @@ class AutoMapper(Node):
         frame = self.sensor_frame or msg.header.frame_id
         sp = U.sensor_pose(self.tf_buffer, self.odom_frame, frame, self.pose, self.sensor_offset)
         self.driver.remember(now, sp, self.scan)
-        if now - self.last_grid_update > 0.18:
-            self.grid.update(sp, self.scan, 5.0)
+        if now - self.last_grid_update > 0.18 and self.tracking_ok:
+            self.grid.update(sp, self.scan, 5.0, keep=self.keep)
             self.last_grid_update = now
+
+    def on_tracking(self, msg):
+        ok = bool(msg.data)
+        if not ok:
+            # ZED tracking jumped (localizer): don't map, and hold still so it can settle
+            self.hold_until = max(self.hold_until, U.now_sec(self) + 1.0)
+        self.tracking_ok = ok
 
     def on_enable(self, msg):
         self.enabled = bool(msg.data)
