@@ -34,7 +34,7 @@ Servo throttleServo;
 
 const int zeroThrottle  = 100;  // brake / neutral
 const int forwardCap    = 105;  // fastest forward
-const int backwardCap   = 93;   // <= 93 means reverse
+const int backwardCap   = 95;   // reverse when <= 95; every reverse runs at 95 (93 was nearly twice forward's push)
 const int minThrottle   = 50;   // "select reverse" pulse
 const int zeroSteering  = 97;   // straight
 const unsigned long timeoutMs = 500;

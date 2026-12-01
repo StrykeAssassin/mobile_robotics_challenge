@@ -12,8 +12,9 @@ source of the car's firmware**.
 
 What it does: a micro-ROS (Foxy) port of Sunny2. It subscribes to `micro_ros_arduino_subscriber`
 (std_msgs/Int32, value = steering*1000 + throttle) as node `micro_ros_arduino_node`, with
-steering on pin 6 and throttle on pin 10. Throttle: 100 = stop, max 105 forward, and <= 93 means
-reverse, entered with a double tap (100, 50, 100). Two fixes over Sunny2:
+steering on pin 6 and throttle on pin 10. Throttle: 100 = stop, max 105 forward, and <= 95 means
+reverse (every reverse runs at 95; 93 pushed almost twice as hard as forward's 104), entered with a
+double tap (100, 50, 100). Two fixes over Sunny2:
 - the double tap re-arms after **any** forward command (> 100). Sunny2 only re-armed at 105, so
   after a normal 104 forward drive, reverse just braked.
 - if no message arrives for 0.5 s, it goes to straight + 100 (stop).
@@ -30,7 +31,7 @@ Needs `~/Arduino/libraries/micro_ros_arduino-2.0.5-foxy` (already on the car).
 
 `car_control.launch.py` runs `car_control_test`, which turns `/cmd_vel` into the Arduino value.
 Its reverse throttles were 97 / 96 / 95, all above the Arduino's 93, so reverse never happened.
-They're changed to 90 / 89 / 88 (the Arduino clamps any reverse value to 93 anyway):
+They're changed to 90 / 89 / 88 (the Arduino turns any reverse value into 95 anyway):
 
     sed -i 's/? 104 : 97;/? 104 : 90;/; s/? 104 : 96;/? 104 : 89;/; s/? 105 : 95;/? 105 : 88;/' car_control_test.cpp
     cd ~/ros2_ws && colcon build --packages-select car_control

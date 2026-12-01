@@ -28,7 +28,7 @@
     slow_linear: 0.3               # 0.1 < x <= 0.6 = slow (W3 manual); the car does ~0.45 m/s on it
     reverse_allowed: true          # 1 Dec: fixed (car_control sent 95-97, Arduino reverses at <= 93; Arduino
                                    # skipped the double tap after a 104 forward). See car_side/README.md
-    reverse_time: 1.0              # s per reverse when boxed in (1.5 went too far: the car rolls on after it)
+    reverse_time: 0.6              # s per reverse when boxed in (1.5 and 1.0 went too far: it rolls on after)
     reverse_patience: 2.0          # s a reverse may show no motion before it's given up. The car needs ~1 s
                                    # to respond (30 Nov bags); set to the measured reverse delay + 0.5 s
                                    # (tools/response_test.py reverse)
