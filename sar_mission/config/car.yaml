@@ -28,6 +28,9 @@
     slow_linear: 0.3               # 0.1 < x <= 0.6 = slow (W3 manual); the car does ~0.45 m/s on it
     reverse_allowed: true          # 1 Dec: fixed (car_control sent 95-97, Arduino reverses at <= 93; Arduino
                                    # skipped the double tap after a 104 forward). See car_side/README.md
+    reverse_time_max: 2.0          # stuck again within reverse_reset m of the last reverse: each reverse
+    reverse_grow: 0.5              # lasts reverse_time + reverse_grow * (n - 1) s, up to reverse_time_max
+    reverse_reset: 1.0             # (sim, lag: 63 -> 82 points, 3 -> 6 of 12 exits, bumps 8.5 -> 7.6)
     reverse_time: 0.6              # s per reverse when boxed in (1.5 and 1.0 went too far: it rolls on after)
     reverse_patience: 2.0          # s a reverse may show no motion before it's given up. The car needs ~1 s
                                    # to respond (30 Nov bags); set to the measured reverse delay + 0.5 s
@@ -77,6 +80,8 @@ local_driver:
     allow_fast: false
     clearance: 0.30
     goal_tolerance: 0.2            # the exit zone is only 1.5 m: drive right to its centre
+    final_approach: 2.5            # last 2.5 m to a goal (the exit zone): only that much must be clear,
+    final_need_cap: 0.8            # and at most 0.8 m: creep on to the end wall, the hard stop ends it
     escape_clearance: 0.2          # boxed in: arcs this close to things are allowed to get out
     lookahead: 1.2
     use_fence: true
@@ -103,6 +108,9 @@ localizer:
     guard_z_tol: 0.10
     guard_hold: 2.0
     guard_v_max: 0.6            # m/s: a jump moves the pose faster than the car can drive
+    court_walls: false          # true: with no prior_map, correct drift against the court's four walls
+                                # (sim, wonky car: position error 0.2-0.5 -> 0.03-0.15 m; same score).
+                                # Needs the right start_corner (the start check says)
     n_particles: 300
     sigma_hit: 0.12             # m: how close a scan point must be to a mapped obstacle to count
     z_hit: 0.75                 # the rest is 'unexplained' (cards, moved pieces): rebuilt course
@@ -124,9 +132,9 @@ mission_manager:
     max_gap_viewpoints: 6
     route_mode: "auto"          # auto: laps in the small arena ("loops"), lanes + ring in a big one
     lap_pattern: ["ring", "figure8"]   # laps after the first ring: they alternate the viewing directions
-    ring_inset: 1.5             # the ring runs 1.5 m from the walls; its ends are 2 m radius half circles
-    ring_corner: 2.0
-    figure8_radius: 2.0
+    ring_inset: 1.3             # squash court: the ring 1.3 m from the walls, its ends 1.9 m radius half
+    ring_corner: 1.9            # circles (1.5 left only 1.69 m: barely the turn radius). Offline sim, 12
+    figure8_radius: 1.9         # layouts with the measured lag: 63 vs 59 points, half the bumps
     n_lanes: 3                  # big arena only
     gate_layout: "corners"      # the four 1.5 x 1.5 m corner zones
     gate_colours: ["red", "blue", "green", "yellow"]   # MEASURE: zone colours in order SW, SE, NE, NW
@@ -140,6 +148,8 @@ mission_manager:
     exit_approach_dist: 2.0
     gate_tolerance: 0.3         # "in the zone": within 0.3 m of its centre (the whole car must be inside)
     gate_half_size: 0.45
+    gate_stop_dist: 1.0         # stopped within 1 m of the zone centre (end wall ahead) for gate_stop_time s
+    gate_stop_time: 6.0         # = in the zone (pose a little off: the hard stop ends it short of the centre)
     mat_max_offset: 0.5         # ignore a floor-colour sighting this far from the zone's known corner
     geofence_margin: 0.6
     mopup_visits: true          # after the laps: drive to cards seen but not read

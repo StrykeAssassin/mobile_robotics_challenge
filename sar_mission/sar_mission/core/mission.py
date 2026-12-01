@@ -71,6 +71,8 @@ class MissionParams(object):
         self.start_motion = 0.15
         self.geofence_margin = 0.8
         self.turn_back_on_block = False  # leaving: a blocked waypoint -> go round the other way
+        self.gate_stop_dist = 0.0        # small arena: 1.0 (see _at_gate)
+        self.gate_stop_time = 6.0
         self.mat_max_offset = 0.0       # >0: ignore mat sightings this far from the configured zone
         self.mopup_visits = True         # MOPUP: drive to unread / low-confidence cards (False: laps only)
         self.exit_via_route = False      # leave along the current lap until it passes the exit approach
@@ -82,7 +84,7 @@ class MissionParams(object):
 
 class MissionLogic(object):
     def __init__(self, params, arena, lanes_route_arena, ring_builder, gates_arena, clear_fn=None,
-                 exit_lap_builder=None):
+                 exit_lap_builder=None, exit_turn_builder=None):
         """lanes_route_arena: list of arena points. ring_builder(entry_xy, heading) -> arena points.
         gates_arena: dict colour -> (x, y) default exit positions (arena frame)."""
         self.p = params
@@ -90,6 +92,7 @@ class MissionLogic(object):
         self.lanes_odom = [arena.to_odom(x, y) for x, y in lanes_route_arena]
         self.ring_builder = ring_builder
         self.exit_lap_builder = exit_lap_builder or ring_builder   # the lap to leave along
+        self.exit_turn_builder = exit_turn_builder   # the lap the other way round (S-bend), or None
         self.gates_arena = dict(gates_arena)
         # the exit is one of the OTHER three corners (scoring sheet 4.3): drop the start zone's gate
         sx, sy = arena.start.x, arena.start.y
@@ -611,6 +614,17 @@ class MissionLogic(object):
         self._exit_run = ((bx - cx2) / dd, (by - cy2) / dd, self.p.exit_approach_dist)
         if lap:
             turn_off = self._wall_approach(lap, gx, gy)
+            if turn_off is None and self.exit_turn_builder is not None:
+                # this zone can't be driven into along a wall going round this way: S-bend across
+                # to go round the other way, then try again
+                ax, ay = self.arena.to_arena(pose.x, pose.y)
+                other = self.exit_turn_builder((ax, ay), self.arena.yaw_to_arena(pose.yaw))
+                if other:
+                    lap2 = [self.arena.to_odom(x, y) for x, y in other]
+                    turn_off = self._wall_approach(lap2, gx, gy)
+                    if turn_off is not None:
+                        lap = lap2
+                        self.log(now, 'exit: S-bend across to go round the other way')
             if turn_off is not None:
                 # drive the lap until it runs along a wall towards the zone, ease over to the zone's
                 # centre line and drive straight in along the wall (no tight turn in the corner)
@@ -666,6 +680,14 @@ class MissionLogic(object):
         bx, by = self.arena.to_arena(gx, gy)
         h = self.p.gate_half_size
         if not (abs(ax - bx) < h and abs(ay - by) < h):
+            # stopped short against the end wall (pose a little off, or the hard stop): within
+            # gate_stop_dist of the gate and not getting closer for gate_stop_time s also counts
+            if self.p.gate_stop_dist > 0 and d < self.p.gate_stop_dist:
+                best = getattr(self, '_gate_best', None)
+                if best is None or d < best[0] - 0.15:
+                    self._gate_best = (d, now)
+                    return False
+                return now - best[1] > self.p.gate_stop_time
             self._gate_best = None
             return False
         best = getattr(self, '_gate_best', None)

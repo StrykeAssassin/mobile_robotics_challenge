@@ -18,6 +18,8 @@ the stack has to know a map exists.
 The particle filter is core/localizer.py. It holds the correction (dead reckoning on the ZED) while
 the scan doesn't match the map well, e.g. right after a big change in the course.
 """
+import math
+
 from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
@@ -28,7 +30,7 @@ import tf2_ros
 from ..core.geometry import Pose2D, quat_from_yaw
 from ..core.localizer import LocalizerParams, MapLocalizer, compose, inverse, relative
 from ..core.scan_utils import Scan
-from ..core.tracking_check import OdomGuard, TrackingCheck
+from ..core.tracking_check import OdomGuard, TrackingCheck, expected_wall_side, wall_side
 from . import ros_utils as U
 
 
@@ -41,6 +43,15 @@ class Localizer(Node):
         self.sensor_offset = float(U.param(self, 'sensor_offset', 0.2))
         self.arena = U.arena_from_params(self)
         self.prior = U.prior_from_params(self, self.arena)
+        if self.prior is None and bool(U.param(self, 'court_walls', False)):
+            # no obstacle map: correct drift against the court's four walls
+            from ..core.prior_map import PriorMap
+            self.prior = PriorMap.court((self.arena.size_x, self.arena.size_y))
+            self.get_logger().info('no prior_map: localizing against the court walls (%.2f x %.2f m)'
+                                   % (self.arena.size_x, self.arena.size_y))
+        self.corner = str(U.param(self, 'start_corner', 'SW')).upper()
+        self.expect_side = expected_wall_side(self.corner, U.param(self, 'start_heading', 'edge'))
+        self.start_checks = []
         names = ['n_particles', 'sigma_hit', 'z_hit', 'max_range', 'beam_step', 'temperature',
                  'max_step', 'max_spread', 'min_explained', 'jump_threshold', 'jump_speed']
         d = LocalizerParams()
@@ -124,6 +135,7 @@ class Localizer(Node):
         self.tf_pub.sendTransform(tf)
 
     def on_scan(self, msg):
+        self.check_start(msg)
         if not self.enabled or self.raw is None:
             return
         if self.offset is None or self.offset[2] < 5:
@@ -135,6 +147,31 @@ class Localizer(Node):
         if not self.loc.needs_update(self.raw):
             return
         self.loc.correct(self.raw, Scan.from_msg(msg), (self.offset[0], self.offset[1]))
+
+    def check_start(self, msg):
+        """Before the car moves: is the long wall on the side start_corner says? (1 Dec: the car was
+        placed with the wall on its left for SW, which mirrors everything.)"""
+        if self.expect_side is None or len(self.start_checks) >= 20:
+            return
+        if self.raw_zed is not None and math.hypot(self.raw_zed.x, self.raw_zed.y) > 0.1:
+            self.start_checks = [None] * 20          # already moving: too late to check
+            return
+        side, ml, mr = wall_side(msg.ranges, msg.angle_min, msg.angle_increment)
+        self.start_checks.append(side)
+        if len(self.start_checks) < 20:
+            return
+        seen = max(set(self.start_checks), key=self.start_checks.count)
+        if seen is None:
+            self.get_logger().warn('START CHECK: no wall seen beside the car (left %.1f m, right %.1f m). '
+                                   'Is it squared to the long wall in the %s zone?' % (ml, mr, self.corner))
+        elif seen == self.expect_side:
+            self.get_logger().info('START CHECK OK: long wall on the %s, as %s expects' % (seen, self.corner))
+        else:
+            other = {'SW': 'NW', 'NW': 'SW', 'SE': 'NE', 'NE': 'SE'}[self.corner]
+            self.get_logger().error('START CHECK FAILED: the long wall is on the car\'s %s, but start_corner %s '
+                                    'expects it on the %s. Either the car is in the %s corner (relaunch with '
+                                    'start_corner:=%s) or it is facing the wrong way.'
+                                    % (seen, self.corner, self.expect_side, other, other))
 
     def publish_status(self):
         st = dict(self.loc.status) if self.enabled else {'state': 'no prior map'}

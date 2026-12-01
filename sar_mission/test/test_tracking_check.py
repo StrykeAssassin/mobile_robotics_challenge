@@ -77,3 +77,29 @@ def test_grid_keep_mask_stops_mapping_outside_the_court():
     assert cols.size
     xs = grid.ox + (cols + 0.5) * grid.res
     assert xs.min() > -0.75 - 0.3 - 0.1          # nothing beyond the wall + margin
+
+
+def _start_scan(wall_side_, dist=0.75, far=5.6):
+    """Pseudo-scan (110 beams over 110 deg) of a car in a corner zone facing along a long wall that is
+    `dist` m to one side; the other side is open court `far` m away, ahead the far wall."""
+    from sar_mission.core.tracking_check import wall_side  # noqa: F401
+    angs = np.radians(np.linspace(-55, 55, 110))
+    r = []
+    for a in angs:
+        lat = math.sin(a)
+        side = 'left' if lat > 0 else 'right'
+        d = dist if side == wall_side_ else far
+        r.append(min(abs(d / lat) if abs(lat) > 1e-3 else 9.0, 9.0 / max(math.cos(a), 1e-3)))
+    return r, float(angs[0]), float(angs[1] - angs[0])
+
+
+def test_start_check_tells_which_side_the_wall_is():
+    from sar_mission.core.tracking_check import expected_wall_side, wall_side
+    for side in ('left', 'right'):
+        r, a0, inc = _start_scan(side)
+        assert wall_side(r, a0, inc)[0] == side
+    assert expected_wall_side('SW') == 'right' and expected_wall_side('NW') == 'left'
+    assert expected_wall_side('NE') == 'right' and expected_wall_side('SE') == 'left'
+    # SW start: facing +x with the south wall (y = 0) on the right
+    st = start_pose_from_corner('SW', [9.72, 6.38], 0.75)
+    assert abs(st.yaw) < 1e-9 and st.y < 6.38 / 2

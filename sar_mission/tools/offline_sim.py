@@ -164,7 +164,7 @@ def run(seed, args, verbose=False):
     start = start_pose_from_corner(args.corner, lay['arena'], zone / 2.0, 'edge')
     arena = L.arena_frame(lay, start)
     small = args.course == 'challenge'
-    ring_inset = args.ring_inset if args.ring_inset > 0 else (1.5 if small else 3.0)
+    ring_inset = args.ring_inset if args.ring_inset > 0 else (1.3 if small else 3.0)
     grid = LiveGrid(origin_x=-23.0, origin_y=-23.0, size_m=46.0, resolution=0.1)
     prior = loc = None
     if args.known_map:
@@ -177,6 +177,7 @@ def run(seed, args, verbose=False):
             lanes = clean_route(prior, ar.first, args.route_clearance, dims)
             ring_builder = lambda xy, hd: clean_route(prior, ar.ring(xy, hd), args.route_clearance, dims)
             exit_lap = ar.exit_lap
+            exit_turn = ar.turnaround
         else:
             routes = KnownRoutes(arena, prior, n_lanes=args.lanes, ring_inset=ring_inset, ring_mid_pull=args.mid_pull)
             lanes = routes.lanes
@@ -184,10 +185,15 @@ def run(seed, args, verbose=False):
         if not args.no_localizer:
             loc = MapLocalizer(prior, arena, LocalizerParams(), rng=np.random.RandomState(seed))
     elif small:
+        if args.walls_loc and not args.no_localizer:
+            # no obstacle map: correct drift against the court's four walls only
+            loc = MapLocalizer(PriorMap.court((arena.size_x, arena.size_y)), arena, LocalizerParams(),
+                               rng=np.random.RandomState(seed))
         ar = W.ArenaRoutes(arena, start, pattern=args.pattern.split(','), inset=ring_inset,
                            corner_cut=args.ring_corner, f8_radius=args.f8_radius)
         lanes, ring_builder = ar.first, ar.ring
         exit_lap = ar.exit_lap
+        exit_turn = ar.turnaround
     else:
         lanes = W.lanes(arena, start, n_lanes=args.lanes)
         ring_builder = lambda xy, hd: W.ring(arena, xy, hd, inset=3.0, mid_pull=args.mid_pull)
@@ -197,6 +203,7 @@ def run(seed, args, verbose=False):
     gate_kw = dict(gate_tolerance=0.3, gate_half_size=0.45, exit_approach_dist=args.approach,
                    geofence_margin=0.6, mopup_visits=not args.no_visits, mat_max_offset=0.5, turn_back_on_block=True,
                    skip_unreachable=not args.keep_lap_points,
+                   gate_stop_dist=args.gate_stop,
                    exit_via_route=not args.direct_exit) if small else {}
     if args.mission == 'new':
         mp = MissionParams(expected_cards=args.boards, route_inspect=args.route_inspect, **dict(timers, **gate_kw))
@@ -205,13 +212,15 @@ def run(seed, args, verbose=False):
                            **dict(timers, **gate_kw))
     clear_fn = lambda x, y, r, ign: grid.clear(x, y, r, ign, 0.45)
     mission = MissionLogic(mp, arena, lanes, ring_builder, gates_cfg, clear_fn=clear_fn,
-                           exit_lap_builder=exit_lap if small else None)
+                           exit_lap_builder=exit_lap if small else None,
+                           exit_turn_builder=exit_turn if small and not args.no_turnaround else None)
     planner = RoutePlanner(grid, coarse_factor=2, inflation=args.inflation or (0.3 if small else 0.4))
     opts = (-1.0, -0.5, 0.0, 0.5, 1.0) if args.steering == 'proportional' else (-1.0, 0.0, 1.0)
     dp = DriverParams(reverse_allowed=args.reverse, turn_radius=args.turn_radius, steer_options=opts,
                       horizon=args.horizon or (2.2 if small else 3.0),
                       clearance=args.clearance or (0.3 if small else 0.36),
                       escape_clearance=0.2 if small else 0.3, goal_tolerance=0.2 if small else 0.6,
+                      final_approach=args.final_approach if small else 1.6, final_need_cap=args.final_cap if small else 9.0,
                       **dict((k, v) for k, v in (('stop_dist', args.stop_dist), ('min_free', args.min_free),
                                                  ('min_need', args.min_need), ('reverse_time', args.reverse_time),
                                                  ('reverse_patience', args.reverse_patience)) if v > 0))
@@ -590,8 +599,8 @@ def main():
                     help='challenge: the 10 x 7 m arena of the scoring sheet; old: 20 x 20 m')
     ap.add_argument('--pattern', default='ring,figure8', help='laps after the first ring (challenge)')
     ap.add_argument('--ring-inset', type=float, default=0.0, help='0 = 1.8 (challenge) / 3.0 (old)')
-    ap.add_argument('--f8-radius', type=float, default=2.0)
-    ap.add_argument('--ring-corner', type=float, default=2.0, help='ring corner radius (challenge)')
+    ap.add_argument('--f8-radius', type=float, default=1.9)
+    ap.add_argument('--ring-corner', type=float, default=1.9, help='ring corner radius (challenge)')
     ap.add_argument('--lanes-end', type=float, default=120.0)
     ap.add_argument('--ring-end', type=float, default=450.0, help='search ends (challenge)')
     ap.add_argument('--forced-exit', type=float, default=500.0)
@@ -600,6 +609,11 @@ def main():
     ap.add_argument('--fence-margin', type=float, default=0.0)
     ap.add_argument('--horizon', type=float, default=0.0, help='driver look-ahead arc (0 = 2.2 small / 3.0 old)')
     ap.add_argument('--no-zone-fence', action='store_true')
+    ap.add_argument('--no-turnaround', action='store_true', help='no S-bend to reach an exit the other way round')
+    ap.add_argument('--gate-stop', type=float, default=1.0, help='exit: stopped this close to the gate = in')
+    ap.add_argument('--final-approach', type=float, default=2.5)
+    ap.add_argument('--final-cap', type=float, default=0.8)
+    ap.add_argument('--walls-loc', action='store_true', help='localize against the court walls (no obstacle map)')
     ap.add_argument('--keep-lap-points', action='store_true',
                     help='never skip lap points inside the turn circle (tried: no better, more cars stuck)')
     ap.add_argument('--inflation', type=float, default=0.0, help='planner inflation (0 = 0.3 small / 0.4 old)')

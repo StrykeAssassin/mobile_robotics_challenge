@@ -46,6 +46,10 @@ class LocalDriver(Node):
             reverse_patience=float(U.param(self, 'reverse_patience', 1.0)),
             escape_clearance=float(U.param(self, 'escape_clearance', 0.2)),
             final_approach=float(U.param(self, 'final_approach', 1.6)),
+            final_need_cap=float(U.param(self, 'final_need_cap', 9.0)),
+            reverse_time_max=float(U.param(self, 'reverse_time_max', 2.0)),
+            reverse_grow=float(U.param(self, 'reverse_grow', 0.5)),
+            reverse_reset=float(U.param(self, 'reverse_reset', 1.0)),
             steer_options=opts,
         )
         arena = U.arena_from_params(self)

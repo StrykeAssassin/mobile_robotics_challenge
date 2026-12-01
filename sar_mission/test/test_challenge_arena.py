@@ -160,3 +160,26 @@ def test_answer_file_and_semantic_map(tmp_path):
         assert os.path.exists(str(tmp_path / 'run' / f))
     doc = json.load(open(str(tmp_path / 'run' / 'map_targets.json')))
     assert doc['n_targets'] == 12 and doc['targets'][0]['class'] in ('SAFE', 'HOSTAGE')
+
+
+def test_turnaround_lap_reaches_every_exit_along_a_wall():
+    """Squash court: going round one way the car can drive into two corner zones along a wall; the
+    S-bend lap the other way round reaches the third."""
+    dims = [9.72, 6.38]
+    st = start_pose_from_corner('SW', dims, 0.75)
+    a = ArenaFrame(st, dims, zone=1.5)
+    ar = W.ArenaRoutes(a, st, inset=1.3, corner_cut=1.9, f8_radius=1.9)
+    gates = W.default_gates(a)
+    m = MissionLogic(MissionParams(exit_via_route=True), a, ar.first, ar.ring, gates,
+                     exit_lap_builder=ar.exit_lap, exit_turn_builder=ar.turnaround)
+    for xy, hd in (((3.0, 1.3), 0.0), ((6.0, 5.08), math.pi)):
+        for col in ('blue', 'green', 'yellow'):
+            g = a.to_odom(*gates[col])
+            direct = m._wall_approach([a.to_odom(*p) for p in ar.exit_lap(xy, hd)], *g)
+            turn = ar.turnaround(xy, hd)
+            other = m._wall_approach([a.to_odom(*p) for p in turn], *g) if turn else None
+            assert direct or other, (xy, col)
+    turn = ar.turnaround((3.0, 1.3), 0.0)
+    for x, y in turn:
+        assert 0.9 < x < 8.85 and 1.25 < y < 5.15
+

@@ -41,6 +41,8 @@ class DriverParams(object):
         self.clearance = 0.36             # car half-width (~0.16) + margin
         self.min_free = 0.6               # below this on every arc: stop
         self.final_approach = 1.6        # this close to the path's end, only the rest must be clear
+        self.final_need_cap = 9.0        # ...and at most this much: creep on towards an end wall and let
+                                         # the hard stop (stop_dist) end it (small arena: 0.8)
         self.min_need = 1.2               # never move unless an arc is clear this far, even for a near
                                           # goal: stops the car creeping into pockets it can't turn out of
         self.escape_after = 3.0           # blocked this long -> try arcs with escape_clearance
@@ -56,6 +58,9 @@ class DriverParams(object):
         self.percentile = 10.0
         self.reverse_allowed = False
         self.reverse_time = 1.5
+        self.reverse_time_max = 2.0       # boxed in again and again at the same spot: each reverse
+        self.reverse_grow = 0.5           # lasts reverse_time + reverse_grow * (n - 1), up to the max
+        self.reverse_reset = 1.0          # m driven forward since the last reverse: back to reverse_time
         self.reverse_patience = 1.0       # s a reverse may show no motion before it's given up. The real car
                                           # only starts moving ~1 s after a command (30 Nov bags): keep this above that
         self.stuck_time = 3.0
@@ -108,6 +113,8 @@ class DriverLogic(object):
         self.last_change = -1e9
         self.reverse_until = None
         self.reverse_side = 0.0
+        self.n_reverse = 0                # reverses in a row without getting anywhere
+        self.rev_pose = None              # where the last reverse started
         self.last_t = None
         self.slow_since = None
         self.blocked_since = None
@@ -284,7 +291,7 @@ class DriverLogic(object):
         if dist_goal < p.final_approach:
             # the last metre or two to the goal (an exit zone in a corner, a viewpoint near a wall):
             # only that much must be clear, or the walls round the goal would keep the car out
-            need = max(dist_goal + 0.15, p.min_free)
+            need = max(min(dist_goal + 0.15, p.final_need_cap), p.min_free)
         ok = [u for u in p.steer_options if free[u] >= need - 1e-6]
 
         def cost(u):
@@ -333,7 +340,14 @@ class DriverLogic(object):
                         self.burst_until = None
                         self.blocked_since = now - p.last_resort_after + 2.0
                 if rev is not None:
-                    self.reverse_until = now + p.reverse_time
+                    if self.rev_pose is not None and math.hypot(pose.x - self.rev_pose[0],
+                                                                pose.y - self.rev_pose[1]) < p.reverse_reset:
+                        self.n_reverse += 1        # still in the same pocket: back out further
+                    else:
+                        self.n_reverse = 1
+                    self.rev_pose = (pose.x, pose.y)
+                    self.reverse_until = now + min(p.reverse_time + p.reverse_grow * (self.n_reverse - 1),
+                                                   max(p.reverse_time_max, p.reverse_time))
                     self.reverse_side = -rev
                     self.slow_since = None
                     return self._stuck_check(now, DriverOutput(rev, -1, 'reversing', front, free),

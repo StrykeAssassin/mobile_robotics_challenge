@@ -58,6 +58,9 @@ class AutoMapper(Node):
                           min_need=float(U.param(self, 'min_need', 1.2)),
                           reverse_time=float(U.param(self, 'reverse_time', 1.5)),
                           reverse_patience=float(U.param(self, 'reverse_patience', 1.0)),
+                          reverse_time_max=float(U.param(self, 'reverse_time_max', 2.0)),
+                          reverse_grow=float(U.param(self, 'reverse_grow', 0.5)),
+                          reverse_reset=float(U.param(self, 'reverse_reset', 1.0)),
                           reverse_allowed=bool(U.param(self, 'reverse_allowed', False)))
         self.driver = DriverLogic(dp, fence=fence_points(self.arena, float(U.param(self, 'fence_margin', 0.8))))
         phases = list(U.param(self, 'phases', ['ring', 'ring', 'lanes_x', 'lanes_y', 'ring_rev', 'frontiers']))

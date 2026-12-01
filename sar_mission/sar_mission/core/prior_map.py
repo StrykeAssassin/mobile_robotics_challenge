@@ -238,6 +238,15 @@ class PriorMap(object):
         pm.meta = {'frame': 'arena', 'source': 'layout %s' % layout.get('seed')}
         return pm
 
+    @classmethod
+    def court(cls, arena_size, res=0.05):
+        """Just the four walls of the court (arena frame): enough for the localizer to correct
+        drift when there is no map of the obstacles."""
+        pm = cls.from_layout({'arena': list(arena_dims(arena_size)), 'obstacles': [], 'seed': 'court walls'},
+                             res=res, walls=True)
+        pm.meta = {'frame': 'arena', 'source': 'court walls only'}
+        return pm
+
     def save(self, path_no_ext, extra_meta=None):
         meta = {'frame': 'arena'}
         meta.update(extra_meta or {})

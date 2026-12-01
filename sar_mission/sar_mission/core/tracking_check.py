@@ -155,3 +155,33 @@ class OdomGuard(object):
         while self.hist and self.hist[0][0] < t - 3.0 * self.check.window:
             self.hist.popleft()
         return out
+
+
+def expected_wall_side(corner, heading='edge'):
+    """Which side of the car the long wall should be on at the start, for heading 'edge'
+    (facing along the long wall into the court): SW and NE -> 'right', NW and SE -> 'left'."""
+    if str(heading) != 'edge':
+        return None
+    return {'SW': 'right', 'NE': 'right', 'NW': 'left', 'SE': 'left'}.get(str(corner).upper())
+
+
+def wall_side(ranges, angle_min, angle_increment, near=2.5, lo_deg=25.0, hi_deg=60.0):
+    """From one depth pseudo-scan with the car standing in its start zone: which side has a wall
+    running along the car. Looks at the beams 25-60 deg to each side; a wall 0.5-1 m to that side
+    returns ranges of about 0.6-2 m there, the open court several metres.
+    Returns ('left' | 'right' | None, left median range, right median range)."""
+    import numpy as np
+    r = np.asarray(ranges, dtype=float)
+    a = np.degrees(angle_min + angle_increment * np.arange(r.size))
+    r = np.where(np.isfinite(r), r, 10.0)
+    left = r[(a >= lo_deg) & (a <= hi_deg)]
+    right = r[(a <= -lo_deg) & (a >= -hi_deg)]
+    if left.size < 3 or right.size < 3:
+        return None, None, None
+    ml, mr = float(np.median(left)), float(np.median(right))
+    side = None
+    if mr < near and ml > mr + 1.0:
+        side = 'right'
+    elif ml < near and mr > ml + 1.0:
+        side = 'left'
+    return side, ml, mr

@@ -1,4 +1,22 @@
-# The scored run (scoring sheet, 27 Nov 2026)
+# The scored run (scoring sheet, 27 Nov 2026; squash court update 2 Dec)
+
+**2 Dec, squash court (9.72 x 6.38 m) with the car's measured lag** (starts ~1 s after a go, rolls
+0.4-0.5 m after a stop; `--lag`), reverse at 0.6 s, 0.45 m/s, 12 layouts:
+
+| Change | Mean score | Worst | Right exit | Classes right | Bumps |
+|---|---|---|---|---|---|
+| As committed on 1 Dec (ring 1.5 m in, ends 1.69 m radius) | 59.0 | 33.3 | 3 / 12 | 7.4 | 18.8 |
+| Ring 1.3 m in, 1.9 m ends, figure of eight 1.9 m | 63.1 | 35.0 | 2 / 12 | 8.2 | 8.5 |
+| + each reverse in the same pocket backs out further (0.6, 1.1, 1.6, 2.0 s) | **82.0** | 58.3 | 6 / 12 | 10.2 | 7.6 |
+| + S-bend to go round the other way for an exit, creep in to the end wall | 80.9 | 53.3 | 6 / 12 | 10.2 | 10.5 |
+
+The growing reverse is the big one: with the 1 s throttle delay a 0.6 s reverse often doesn't move the
+car at all, so it stayed stuck nosed into a card or a corner. The exit changes fix single runs (the car
+used to circle past a zone it could only enter from the other direction) but didn't raise the mean;
+half the runs still don't reach the right exit (stuck by the exit, or the star never read).
+Correcting drift against the court walls (`court_walls: true`, `--walls-loc`) cut the wonky car's
+position error from 0.2-0.5 m to 0.03-0.15 m at the same score (72.4 vs 71.7); it is off by default
+until it has run on the car.
 
 What the sheet changed, and what the code now does about it.
 

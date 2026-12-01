@@ -210,6 +210,43 @@ class ArenaRoutes(object):
         """The plain ring (the widest, easiest lap), to drive along until the exit turn-off."""
         return self._lap('ring', entry_xy, heading)
 
+    def turnaround(self, entry_xy, heading):
+        """The ring the OTHER way round, reached without a U-turn: follow the current ring to the
+        first long side with room ahead, S-bend across the middle to the other long side (two
+        quarter circles of radius half the ring's width) and carry on along the ring the other way.
+        Each corner zone can only be driven into along a wall from one direction round the ring, so
+        this is how the car reaches an exit it is going round the wrong way for. None if the ring
+        is too narrow for the S-bend."""
+        lap = self._lap('ring', entry_xy, heading)
+        iy = self.kw['inset'] if self.kw.get('inset_y') is None else self.kw['inset_y']
+        yl, yh = iy, self.arena.size_y - iy
+        xl, xh = self.kw['inset'], self.arena.size_x - self.kw['inset']
+        R = (yh - yl) / 2.0
+        if R < 1.5:
+            return None
+        for i in range(1, len(lap) - 1):
+            (x0, y0), (x1, y1) = lap[i], lap[i + 1]
+            if abs(y1 - y0) > 1e-3 or abs(x1 - x0) < 1e-3:
+                continue                                  # not on a straight long side
+            on_low = abs(y0 - yl) < 0.05
+            if not on_low and abs(y0 - yh) > 0.05:
+                continue
+            d = 1.0 if x1 > x0 else -1.0
+            if not (xl - 1e-6 <= x0 + 2 * d * R <= xh + 1e-6):
+                continue                                  # no room for the S-bend before the end
+            sg = 1.0 if on_low else -1.0
+            bend = []
+            for k in range(1, 7):
+                t = 0.5 * math.pi * k / 6.0
+                bend.append((x0 + d * R * math.sin(t), y0 + sg * R * (1 - math.cos(t))))
+            for k in range(1, 7):
+                u = 0.5 * math.pi * k / 6.0
+                bend.append((x0 + d * R + d * R * (1 - math.cos(u)), y0 + sg * R + sg * R * math.sin(u)))
+            end = bend[-1]
+            back = ring(self.arena, end, 0.0 if d > 0 else math.pi, **self.kw)
+            return lap[:i + 1] + bend + back[1:]
+        return None
+
     def ring(self, entry_xy, heading):
         self.laps += 1
         kind = self.pattern[self.laps % len(self.pattern)] if len(self.pattern) > 1 else self.pattern[0]
