@@ -1,0 +1,124 @@
+diff --git a/sar_mission/config/car.yaml b/sar_mission/config/car.yaml
+index 08aee6b..0ea2648 100644
+--- a/sar_mission/config/car.yaml
++++ b/sar_mission/config/car.yaml
+@@ -57,6 +57,8 @@ depth_scan:
+     max_height: 0.8
+     unknown_fraction: 0.4       # >40% missing depth close in front -> treat as blocked
+     unknown_range: 1.2
++    unknown_near_min: 0.4       # the hole check looks at the floor 0.4-1.5 m ahead; keep it above the ZED
++                                # wrapper's depth min_depth (0.3), closer floor never has depth
+     max_rate: 10.0
+ 
+ path_planner:
+diff --git a/sar_mission/sar_mission/core/floor.py b/sar_mission/sar_mission/core/floor.py
+index b4f5ed6..a8e6122 100644
+--- a/sar_mission/sar_mission/core/floor.py
++++ b/sar_mission/sar_mission/core/floor.py
+@@ -21,13 +21,16 @@ def depth_to_points(depth, fx, fy, cx, cy, step=4, max_range=6.0):
+     """
+     d = depth[::step, ::step].astype(np.float32)
+     vv, uu = np.mgrid[0:depth.shape[0]:step, 0:depth.shape[1]:step]
+-    valid = np.isfinite(d) & (d > 0.05) & (d < max_range)
++    measured = np.isfinite(d) & (d > 0.05)
++    valid = measured & (d < max_range)
+     z = d[valid]
+     u = uu[valid].astype(np.float32)
+     v = vv[valid].astype(np.float32)
+     x = (u - cx) * z / fx
+     y = (v - cy) * z / fy
+-    return np.stack([x, y, z], axis=1), np.stack([v, u], axis=1), ~valid, (vv, uu)
++    # 'missing' = no depth at all. Depth beyond max_range is a real (far) measurement, not a hole:
++    # counting it as missing made every bearing that looks down a long court read "unknown" (1 Dec).
++    return np.stack([x, y, z], axis=1), np.stack([v, u], axis=1), ~measured, (vv, uu)
+ 
+ 
+ def fit_plane_lsq(pts):
+@@ -143,12 +146,27 @@ def pseudo_scan(pts, n, d, n_bins=110, fov_deg=110.0, hmin0=0.03, hmin_slope=0.0
+ 
+ 
+ def missing_depth_fraction(missing, grid_uv, fx, cx, cy, fy, cam_height, near=1.5, n_bins=110,
+-                           fov_deg=110.0):
++                           fov_deg=110.0, plane=None, near_min=0.4):
+     """Fraction of pixels with no depth, per bearing bin, in the image region where the floor
+-    is closer than `near` metres. Glossy mats and glare leave holes there: treat as unknown."""
++    is closer than `near` metres. Glossy mats and glare leave holes there: treat as unknown.
++
++    plane = (n, d) of the floor in the optical frame (as depth_scan uses): the region is then the
++    pixels whose ray meets the floor between `near_min` and `near`, so a tilted camera is handled,
++    and the bottom rows, where the floor is closer than the ZED's min_depth (0.3 m) and never has
++    depth, are left out. Without a plane: the old rule (level camera, every row below the 1.5 m
++    floor line). On the car (nose up 5.6 deg, 0.13 m) that region also held the rows above the
++    horizon and the floor within 0.3 m: ~30% 'missing' on an empty court (1 Dec bags)."""
+     vv, uu = grid_uv
+-    v_near = cy + fy * cam_height / near
+-    region = vv > v_near
++    if plane is not None:
++        n, d = plane
++        rx, ry = (uu - cx) / fx, (vv - cy) / fy          # ray with z = 1: (rx, ry, 1)
++        den = n[0] * rx + n[1] * ry + n[2]                # n . ray; < 0 = the ray goes down to the floor
++        with np.errstate(divide='ignore', invalid='ignore'):
++            t = np.where(den < -1e-6, -d / den, np.inf)   # depth (z) where the ray meets the floor
++        region = (t >= near_min) & (t < near)
++    else:
++        v_near = cy + fy * cam_height / near
++        region = vv > v_near
+     ang = np.arctan2(-(uu - cx) / fx, 1.0)
+     half = math.radians(fov_deg) / 2.0
+     inc = 2.0 * half / n_bins
+diff --git a/sar_mission/sar_mission/nodes/depth_scan.py b/sar_mission/sar_mission/nodes/depth_scan.py
+index 4748813..88798ed 100644
+--- a/sar_mission/sar_mission/nodes/depth_scan.py
++++ b/sar_mission/sar_mission/nodes/depth_scan.py
+@@ -35,6 +35,7 @@ class DepthScan(Node):
+         self.range_max = float(U.param(self, 'range_max', 6.0))
+         self.unknown_frac = float(U.param(self, 'unknown_fraction', 0.4))
+         self.unknown_range = float(U.param(self, 'unknown_range', 1.2))
++        self.unknown_near_min = float(U.param(self, 'unknown_near_min', 0.4))
+         self.scan_frame = U.param(self, 'scan_frame', 'zed_left_camera_frame')
+         self.min_period = 1.0 / float(U.param(self, 'max_rate', 10.0))
+         self.ema = float(U.param(self, 'floor_smoothing', 0.5))
+@@ -93,7 +94,8 @@ class DepthScan(Node):
+         amin, inc, ranges = pseudo_scan(pts, n, d, self.n_bins, self.fov, self.hmin0, self.hmin_slope,
+                                         self.hmax, range_max=self.range_max)
+         holes = missing_depth_fraction(missing, grid_uv, fx, cx, cy, fy, self.cam_height,
+-                                       n_bins=self.n_bins, fov_deg=self.fov)
++                                       n_bins=self.n_bins, fov_deg=self.fov, plane=self.plane,
++                                       near_min=self.unknown_near_min)
+         ranges = np.where((holes > self.unknown_frac) & ~(ranges < self.unknown_range), self.unknown_range, ranges)
+ 
+         scan = LaserScan()
+diff --git a/sar_mission/tools/response_test.py b/sar_mission/tools/response_test.py
+index b9d12f9..8221b59 100644
+--- a/sar_mission/tools/response_test.py
++++ b/sar_mission/tools/response_test.py
+@@ -9,6 +9,7 @@ direction it will move. Every pattern ends with zero speed; Ctrl+C also sends ze
+     python3 tools/response_test.py reverse_tap    # reverse, neutral, reverse (ESCs that brake first)
+     python3 tools/response_test.py forward_stop   # 2.5 s forward, then stop: how far it rolls
+     python3 tools/response_test.py reverse --speed -0.5
++    python3 tools/response_test.py reverse --secs 0.6   # one reverse as long as reverse_time
+ 
+ It prints the delay from the command to the first motion, the top speed, and how far the car
+ moved during and after the command (along its heading: + forward, - backward).
+@@ -36,7 +37,12 @@ def main():
+     ap.add_argument('--speed', type=float, default=0.3, help='|linear.x| used (W3 manual: 0.1-0.6 = slow)')
+     ap.add_argument('--cmd', default='/cmd_vel')
+     ap.add_argument('--odom', default='/zed/zed_node/odom')
++    ap.add_argument('--secs', type=float, default=None,
++                    help="'reverse' only: reverse for this long instead of 3 s (try car.yaml reverse_time)")
+     a = ap.parse_args()
++    pattern = PATTERNS[a.pattern]
++    if a.secs is not None and a.pattern == 'reverse':
++        pattern = [(1.0, 0.0), (a.secs, -1.0), (2.5, 0.0)]
+     rclpy.init()
+     node = rclpy.create_node('response_test')
+     pub = node.create_publisher(Twist, a.cmd, 10)
+@@ -56,7 +62,7 @@ def main():
+         return 1
+     plan, t0, cmds = [], time.time(), []
+     t = t0
+-    for dur, f in PATTERNS[a.pattern]:
++    for dur, f in pattern:
+         plan.append((t, t + dur, f * abs(a.speed)))
+         t += dur
+     try:
