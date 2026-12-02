@@ -1,0 +1,14 @@
+# QoS overrides for the run bag (car.launch.py: ros2 bag record --qos-profile-overrides-path).
+# /sar/scan is published "best effort" (sensor data). The 2 Dec bag had 0 scan messages because the
+# recorder subscribed "reliable", which a best-effort publisher never serves. A best-effort
+# subscription receives from both kinds of publisher, so it is safe for any topic listed here.
+/sar/scan:
+  history: keep_last
+  depth: 10
+  reliability: best_effort
+  durability: volatile
+/sar/odom:
+  history: keep_last
+  depth: 10
+  reliability: best_effort
+  durability: volatile

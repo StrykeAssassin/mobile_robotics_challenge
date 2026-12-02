@@ -111,8 +111,12 @@ def generate_launch_description():
         DeclareLaunchArgument('bag', default_value='true', description='record a small rosbag of the run'),
         OpaqueFunction(function=_nodes),
         # a new folder every run (ros2 bag refuses an existing one): ~/bags/mission_<MMDD_HHMMSS>
+        # bag_qos.yaml: record /sar/scan best effort, as it is published (2 Dec: 0 scans recorded)
         ExecuteProcess(cmd=['ros2', 'bag', 'record', '-o',
-                            os.path.expanduser('~/bags/mission_' + time.strftime('%m%d_%H%M%S'))] + BAG_TOPICS,
+                            os.path.expanduser('~/bags/mission_' + time.strftime('%m%d_%H%M%S')),
+                            '--qos-profile-overrides-path',
+                            os.path.join(get_package_share_directory('sar_mission'), 'config', 'bag_qos.yaml')]
+                       + BAG_TOPICS,
                        output='screen', condition=IfCondition(LaunchConfiguration('bag'))),
     ]
     try:
