@@ -14,11 +14,11 @@ import math
 
 import numpy as np
 from rclpy.node import Node
-from sensor_msgs.msg import CameraInfo, Image, LaserScan
+from sensor_msgs.msg import CameraInfo, Image, Imu, LaserScan
 from std_msgs.msg import String
 
-from ..core.floor import (depth_to_points, fit_floor, fixed_floor_plane, missing_depth_fraction,
-                          plane_support, pseudo_scan)
+from ..core.floor import (TiltBuffer, depth_to_points, fit_floor, fixed_floor_plane, missing_depth_fraction,
+                          plane_support, pseudo_scan, tilt_from_quaternion)
 from . import ros_utils as U
 
 
@@ -47,6 +47,14 @@ class DepthScan(Node):
         self.plane = None
         if self.floor_mode == 'fixed':
             self.plane = fixed_floor_plane(self.cam_height, self.pitch, self.roll)
+        # floor_from_imu: with floor_mode fixed, tilt the plane by the IMU's pitch/roll at each frame
+        self.tilt = None
+        self.imu_used = 0
+        self.imu_missed = 0
+        if self.floor_mode == 'fixed' and bool(U.param(self, 'floor_from_imu', True)):
+            self.tilt = TiltBuffer()
+            self.create_subscription(Imu, U.param(self, 'imu_topic', '/zed/zed_node/imu/data'), self.on_imu,
+                                     U.SENSOR_QOS)
         self.last = 0.0
         self.fail = 0
         self.rng = np.random.RandomState(0)
@@ -56,11 +64,17 @@ class DepthScan(Node):
                                  self.on_depth, U.SENSOR_QOS)
         self.scan_pub = self.create_publisher(LaserScan, '/sar/scan', U.SENSOR_QOS)
         self.floor_pub = self.create_publisher(String, '/sar/floor', U.RELIABLE_QOS)
-        self.get_logger().info('depth_scan ready: floor_mode %s, camera height %.2f m, pitch %.1f deg, roll %.1f deg'
-                               % (self.floor_mode, self.cam_height, self.pitch, self.roll))
+        self.get_logger().info('depth_scan ready: floor_mode %s%s, camera height %.2f m, pitch %.1f deg, roll %.1f deg'
+                               % (self.floor_mode, ' + IMU tilt' if self.tilt is not None else '',
+                                  self.cam_height, self.pitch, self.roll))
 
     def on_info(self, msg):
         self.K = U.intrinsics(msg)
+
+    def on_imu(self, msg):
+        q = msg.orientation
+        p, r = tilt_from_quaternion(q.x, q.y, q.z, q.w)
+        self.tilt.add(msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec, p, r)
 
     def on_depth(self, msg):
         now = U.now_sec(self)
@@ -72,6 +86,17 @@ class DepthScan(Node):
         pts, _, missing, grid_uv = depth_to_points(depth, fx, fy, cx, cy, self.step, self.range_max)
         fit = None if self.floor_mode == 'fixed' else fit_floor(pts, cam_height=self.cam_height, rng=self.rng)
         if self.floor_mode == 'fixed':
+            if self.tilt is not None:
+                tr = self.tilt.at(msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec, (self.pitch, self.roll))
+                if tr is not None:
+                    self.plane = fixed_floor_plane(self.cam_height, tr[0], tr[1])
+                    self.imu_used += 1
+                else:
+                    self.plane = fixed_floor_plane(self.cam_height, self.pitch, self.roll)
+                    self.imu_missed += 1
+                    if self.imu_missed in (20, 200):
+                        self.get_logger().warn('floor_from_imu: no IMU tilt for %d frames (using the fixed plane)'
+                                               % self.imu_missed)
             frac = plane_support(pts, *self.plane)
         elif fit is not None:
             n, d, frac = fit

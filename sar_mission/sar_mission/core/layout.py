@@ -131,9 +131,11 @@ CORNER_ORDER = ('SW', 'SE', 'NE', 'NW')
 
 def generate_challenge(seed=0, arena=(10.0, 7.0), zone=1.5, n_boards=12, n_obstacles=None,
                        start_corner='SW', gate_colours=('red', 'blue', 'green', 'yellow'),
-                       zone_gap=1.0, obstacle_gap=0.8, card_gap=0.8, obstacles=None):
+                       zone_gap=1.0, obstacle_gap=0.8, card_gap=0.8, obstacles=None, cards_on_obstacles=False):
     """A random course by the scoring sheet's rules (see the module docstring). obstacles: a fixed
-    list (e.g. from the course file's scan) instead of random ones; the cards are still random."""
+    list (e.g. from the course file's scan) instead of random ones; the cards are still random.
+    cards_on_obstacles: every card leans against a piece, facing out (as on the 2 Dec court run:
+    cards propped on the cones and boxes), instead of only the INJURED ones."""
     rng = np.random.RandomState(seed)
     sx, sy = float(arena[0]), float(arena[1])
     fixed = obstacles is not None
@@ -186,7 +188,7 @@ def generate_challenge(seed=0, arena=(10.0, 7.0), zone=1.5, n_boards=12, n_obsta
         placed = False
         for _ in range(400):
             lean = False
-            if cls == 'INJURED' and obstacles:
+            if (cls == 'INJURED' or cards_on_obstacles) and obstacles:
                 used = [b.get('on') for b in boards]
                 free = [i for i in range(len(obstacles)) if i not in used] or list(range(len(obstacles)))
                 i = free[rng.randint(len(free))]
@@ -197,7 +199,7 @@ def generate_challenge(seed=0, arena=(10.0, 7.0), zone=1.5, n_boards=12, n_obsta
                 lean = True
                 if not (ok(x, y, card_gap) and clear_of_obstacles(x, y, 0.05, ignore=o)):
                     continue
-            elif cls == 'THREAT' and hostages:
+            elif cls == 'THREAT' and hostages and not cards_on_obstacles:
                 hst = hostages[len([b for b in boards if b['cls'] == 'THREAT']) % len(hostages)]
                 ang = rng.uniform(-math.pi, math.pi)
                 r = rng.uniform(0.5, 0.9)

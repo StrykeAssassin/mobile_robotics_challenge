@@ -94,6 +94,47 @@ def fixed_floor_plane(cam_height, pitch_deg=0.0, roll_deg=0.0):
     return n, float(cam_height)
 
 
+def tilt_from_quaternion(x, y, z, w):
+    """IMU orientation (ROS, gravity-referenced) -> (pitch_deg, roll_deg) in the same convention as
+    camera_pitch_deg / camera_roll_deg (NEGATIVE pitch = nose UP, POSITIVE roll = right side DOWN).
+    2 Dec bag: the ZED's quaternion gives pitch -5.73 at rest, the accelerometer calibration -5.6."""
+    pitch = math.degrees(math.asin(max(-1.0, min(1.0, 2.0 * (w * y - z * x)))))
+    roll = math.degrees(math.atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y)))
+    return pitch, roll
+
+
+class TiltBuffer(object):
+    """Recent IMU tilts, looked up by time: the floor plane for a depth frame comes from the camera's
+    pitch and roll when that frame was taken (the car pitches +-2 deg braking and reversing; with a
+    fixed plane the floor 1-2 m ahead then reads as an obstacle)."""
+
+    def __init__(self, keep=2.0, max_gap=0.15, max_dev=8.0):
+        self.keep = keep
+        self.max_gap = max_gap          # no sample this close to the frame's time -> no IMU tilt
+        self.max_dev = max_dev          # tilt this far from the configured one -> don't trust it
+        self.t = []
+        self.v = []
+
+    def add(self, t, pitch_deg, roll_deg):
+        self.t.append(t)
+        self.v.append((pitch_deg, roll_deg))
+        while self.t and self.t[0] < t - self.keep:
+            self.t.pop(0)
+            self.v.pop(0)
+
+    def at(self, t, ref=None):
+        """(pitch, roll) nearest to time t, or None (no sample within max_gap, or too far from ref)."""
+        if not self.t:
+            return None
+        i = int(np.argmin(np.abs(np.asarray(self.t) - t)))
+        if abs(self.t[i] - t) > self.max_gap:
+            return None
+        p, r = self.v[i]
+        if ref is not None and (abs(p - ref[0]) > self.max_dev or abs(r - ref[1]) > self.max_dev):
+            return None
+        return p, r
+
+
 def plane_support(pts, n, d, tol=0.025, max_range=3.0):
     """Diagnostic: fraction of points below the camera within 3 m that lie within tol of the plane."""
     sel = pts[(pts[:, 1] > 0.0) & (pts[:, 2] < max_range)]

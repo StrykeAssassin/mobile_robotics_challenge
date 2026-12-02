@@ -49,3 +49,28 @@ def test_tilted_camera_clean_floor_and_box():
     _, _, r_empty = pseudo_scan(_floor_and_box(-6.0, box=False), n, d)
     assert not np.isfinite(r_empty).any()
     assert plane_support(pts, n, d) > plane_support(pts, *fixed_floor_plane(0.13, 6.0, 0.0))
+
+
+def test_imu_tilt_keeps_the_floor_clear_when_the_car_pitches():
+    """2 Dec court run: the car pitched -7.9..-4.0 deg (braking, reverse jolt) while the plane was fixed at
+    -5.6. Two degrees more nose-down puts the floor 1-2 m ahead above the obstacle threshold."""
+    from sar_mission.core.floor import TiltBuffer, tilt_from_quaternion
+    pts = _floor_and_box(-5.6 + 2.0, box=False)          # nose 2 deg further down than calibrated
+    _, _, r_fixed = pseudo_scan(pts, *fixed_floor_plane(0.13, -5.6, 0.0))
+    assert np.isfinite(r_fixed).sum() > 10                # fixed plane: a wall of fake obstacles
+    # the ZED's quaternion for that attitude -> the same pitch -> the floor is clear again
+    b = math.radians(-3.6)
+    pitch, roll = tilt_from_quaternion(0.0, math.sin(b / 2), 0.0, math.cos(b / 2))
+    assert abs(pitch + 3.6) < 1e-6 and abs(roll) < 1e-6
+    buf = TiltBuffer()
+    for k in range(50):
+        buf.add(100.0 + 0.005 * k, pitch, roll)
+    tr = buf.at(100.2, ref=(-5.6, 0.0))
+    _, _, r_imu = pseudo_scan(pts, *fixed_floor_plane(0.13, *tr))
+    assert not np.isfinite(r_imu).any()
+    # with a real box it still sees the box
+    _, _, r_box = pseudo_scan(_floor_and_box(-3.6), *fixed_floor_plane(0.13, *tr))
+    assert abs(np.nanmin(r_box[50:60]) - 1.0) < 0.05
+    # stale or implausible IMU -> None (the node falls back to the fixed plane)
+    assert buf.at(101.0) is None
+    assert buf.at(100.2, ref=(-20.0, 0.0)) is None

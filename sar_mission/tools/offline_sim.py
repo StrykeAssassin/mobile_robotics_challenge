@@ -156,7 +156,8 @@ def run(seed, args, verbose=False):
     if args.course == 'challenge':
         extra = {}
         if args.course_data:
-            extra = {'obstacles': args.course_data['obstacles'], 'gate_colours': tuple(args.colours)}
+            extra = {'obstacles': args.course_data['obstacles'], 'gate_colours': tuple(args.colours),
+                     'cards_on_obstacles': args.cards_on_obstacles}
         lay_map = L.generate_challenge(seed=seed, arena=tuple(args.arena), n_boards=args.boards,
                                        start_corner=args.corner, **extra)
     else:
@@ -264,8 +265,15 @@ def run(seed, args, verbose=False):
     speed_level = 0
     speed_est = 0.0
     last_scan = None
+    last_scan_t = 0.0
+    gaps = None
+    if args.scan_gaps:      # real scan timing: gaps drawn from the 2 Dec court run (4.6 Hz, 82 over 0.5 s)
+        gaps = np.loadtxt(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'scan_gaps_1202.txt'))
+        grng = np.random.RandomState(seed + 31)
+    next_scan = 0.0
     steps_per = {'driver': 2, 'mission': 4, 'grid': 4, 'percep': 4, 'planner': 20}
     k = 0
+    watchdog_stops = set()
     end_reason = 'time cap'
     zone_times = {}            # colour -> first time the whole car was inside that zone (exiting)
     intrusions = set()
@@ -277,14 +285,18 @@ def run(seed, args, verbose=False):
         cam_true = Pose2D(true.x + 0.2 * math.cos(true.yaw), true.y + 0.2 * math.sin(true.yaw), true.yaw)
         if loc is not None:
             loc.predict(odom)
-        if k % steps_per['grid'] == 0:
+        new_scan = (t >= next_scan) if gaps is not None else (k % steps_per['grid'] == 0)
+        if new_scan:
             last_scan = world.scan(cam_true)
+            last_scan_t = t
+            if gaps is not None:
+                next_scan = t + float(gaps[grng.randint(len(gaps))])
             if loc is not None and loc.needs_update(odom):
                 loc.correct(odom, last_scan, (0.2, 0.0))
         e = loc.corrected(odom) if loc is not None else odom
         est.x, est.y, est.yaw = e.x, e.y, e.yaw
         cam_odom = Pose2D(est.x + 0.2 * math.cos(est.yaw), est.y + 0.2 * math.sin(est.yaw), est.yaw)
-        if k % steps_per['grid'] == 0:
+        if new_scan:
             grid.update(cam_odom, last_scan, max_range=5.0)
             driver.remember(t, cam_odom, last_scan)
         if k % 20 == 0:
@@ -430,6 +442,9 @@ def run(seed, args, verbose=False):
                          None if r0 is None else '(%.1f,%.1f)' % arena.to_arena(*r0), planner.last_mode, len(path)))
             ang = shaper.angular(out.u, t)
             lin = {0: 0.0, 1: 0.3, 2: 0.8, -1: -0.3}[out.speed]
+            if args.watchdog > 0 and t - last_scan_t > args.watchdog:
+                lin, ang = 0.0, 0.0             # local_driver's watchdog: scan too old -> stop
+                watchdog_stops.add(round(last_scan_t, 2))
             speed_level, steer = interpret_car_cmd(lin, ang)
             if args.steering == 'proportional':
                 u_last = max(-1.0, min(1.0, ang / 0.19))
@@ -660,6 +675,12 @@ def main():
                          'cards stay random per seed. --corner may then be a colour')
     ap.add_argument('--corridor', type=float, default=0.45,
                     help='known map: enter a zone only along a wall this clear of mapped pieces (0 = off)')
+    ap.add_argument('--cards-on-obstacles', action='store_true',
+                    help='with --course-file: every card leans on a cone or box (as on 2 Dec)')
+    ap.add_argument('--scan-gaps', action='store_true',
+                    help='depth scans arrive with the gaps measured on the car on 2 Dec (4.6 Hz) instead of 5 Hz')
+    ap.add_argument('--watchdog', type=float, default=0.0,
+                    help='stop when the newest scan is older than this (s), as local_driver does; 0 = off')
     ap.add_argument('--map-inflate', type=float, default=0.0, help='known map: pieces this much bigger (m)')
     ap.add_argument('--lag', action='store_true',
                     help='throttle response measured on the real car (30 Nov): ~1 s to start, ~0.35 m roll after a stop')

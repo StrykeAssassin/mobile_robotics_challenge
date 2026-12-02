@@ -17,6 +17,9 @@
     # mapping.launch.py, which loads this file before mapping.yaml) ----
     camera_height: 0.13         # MEASURE: lens centre above the floor
     floor_mode: "fixed"         # glossy floors: the RANSAC fit locks onto reflections ("fit" = old behaviour)
+    floor_from_imu: true        # fixed plane tilted by the ZED IMU's pitch/roll at each frame. 2 Dec: pitch swung
+                                # -7.9..-4.0 deg (braking, reverse jolt); 44% of the driver's obstacle stops had
+                                # the scan's obstacle >0.6 m closer than anything on the map (floor read as obstacle)
     camera_pitch_deg: -5.6      # tools/imu_tilt.py --write sets these. NEGATIVE = nose UP
     camera_roll_deg: -0.4       # POSITIVE = right side DOWN
     # ---- the car: the ONE place for these (local_driver in the mission, auto_mapper when mapping) ----
