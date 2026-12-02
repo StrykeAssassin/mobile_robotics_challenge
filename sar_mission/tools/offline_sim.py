@@ -254,7 +254,13 @@ def run(seed, args, verbose=False):
         loc.start(odom)
     md_tracker = MapDiffTracker()
     lag = dict(lag_on=0.95, lag_off=0.4, accel_time=0.5, decel_time=0.8) if args.lag else {}
+    cm = getattr(args, 'car', None) or {}
+    if cm:   # measured on the car (tools/manual_drive_report.py --json)
+        lag = dict(lag_on=cm.get('lag_on', 0.95), lag_off=cm.get('lag_off', 0.4), accel_time=0.5,
+                   decel_time=cm.get('decel_time', 0.8))
     car = SimCar(rng, args.turn_radius, args.speed, wonky=args.wonky, reverse=args.reverse, **lag)
+    if cm.get('turn_radius_left') and cm.get('turn_radius_right'):
+        car.R_left, car.R_right = cm['turn_radius_left'], cm['turn_radius_right']
     dt = 0.05
     t = 0.0
     path = []
@@ -654,6 +660,8 @@ def main():
     ap.add_argument('--classify-range', type=float, default=2.2)
     ap.add_argument('--confusion', type=float, default=0.15)
     ap.add_argument('--reverse', action='store_true')
+    ap.add_argument('--car-model', default='',
+                    help='JSON from tools/manual_drive_report.py --json: measured speed, turn radii, lag, reverse')
     ap.add_argument('--boards', type=int, default=12, help='cards on the course (the challenge has 12)')
     ap.add_argument('--perception', default='recognizer', choices=['recognizer', 'old'],
                     help='card reading model: the template recognizer (default) or the old ORB-range model')
@@ -694,6 +702,17 @@ def main():
     ap.add_argument('-v', '--verbose', action='store_true')
     ap.add_argument('--trace', action='store_true')
     args = ap.parse_args()
+    args.car = None
+    if args.car_model:
+        import json
+        with open(args.car_model) as f:
+            args.car = json.load(f)
+        args.turn_radius = float(args.car.get('turn_radius', args.turn_radius))
+        args.speed = float(args.car.get('speed', args.speed))
+        args.reverse = bool(args.car.get('reverse', args.reverse))
+        print('car model %s: radius %.2f (L %s, R %s), speed %.2f, lag_on %s, reverse %s' % (
+            args.car_model, args.turn_radius, args.car.get('turn_radius_left'), args.car.get('turn_radius_right'),
+            args.speed, args.car.get('lag_on'), args.reverse))
     args.course_data = None
     args.colours = ['red', 'blue', 'green', 'yellow']
     if args.course_file:

@@ -5,7 +5,7 @@ Only the standard library and numpy: works on the laptop with no ROS and no `pip
     bag = Bag('~/bags/mapping_run_1201_152507')
     for t, msg in bag.read('/zed/zed_node/odom'): ...
 Supported: nav_msgs/Odometry, sensor_msgs/Imu, sensor_msgs/LaserScan, geometry_msgs/Twist,
-std_msgs/String, nav_msgs/OccupancyGrid. t = the bag's receive time in seconds.
+std_msgs/String, std_msgs/Int32, nav_msgs/OccupancyGrid. t = the bag's receive time in seconds.
 """
 import glob
 import os
@@ -116,6 +116,10 @@ def _twist(c):
     return Msg(linear=lin, angular=ang)
 
 
+def _int32(c):
+    return Msg(data=c.i32())
+
+
 def _string(c):
     return Msg(data=c.string())
 
@@ -135,7 +139,7 @@ def _grid(c):
 
 PARSERS = {'nav_msgs/msg/Odometry': _odometry, 'sensor_msgs/msg/Imu': _imu,
            'sensor_msgs/msg/LaserScan': _scan, 'geometry_msgs/msg/Twist': _twist,
-           'std_msgs/msg/String': _string, 'nav_msgs/msg/OccupancyGrid': _grid}
+           'std_msgs/msg/String': _string, 'std_msgs/msg/Int32': _int32, 'nav_msgs/msg/OccupancyGrid': _grid}
 
 
 class Bag(object):

@@ -13,6 +13,10 @@ Useful switches:
                     60 s and the car stops at 90 s after it first moves (the real run caps at 590 s)
   odom_guard:=false raw ZED odometry, no jump removal (the localizer node is then not started)
   bag:=false        don't record (default: a small rosbag to ~/bags/mission_<MMDD_HHMMSS>, no images)
+  manual:=true      hand-driving run (MANUAL_DRIVE.md): sensors, localizer and detector run and are recorded,
+                    nothing plans or drives (no mission_manager, path_planner, local_driver); the bag goes to
+                    ~/bags/manual_<MMDD_HHMMSS>. Every bag also records what reaches the Arduino
+                    (micro_ros_arduino_subscriber): analyse with tools/manual_drive_report.py
 
   start_corner:=yellow  the start zone's colour also works (corner_colours in the course file)
 
@@ -39,7 +43,8 @@ from launch_ros.actions import Node
 # Small topics only (no images): enough to replay what the car saw and did (tools/bag_report.py)
 BAG_TOPICS = ['/zed/zed_node/odom', '/zed/zed_node/imu/data', '/tf', '/tf_static', '/sar/scan', '/sar/floor',
               '/sar/grid', '/sar/path', '/sar/route', '/sar/state', '/sar/driver_status', '/sar/targets',
-              '/sar/detections', '/sar/exit', '/cmd_vel', '/sar/odom', '/sar/tracking_ok', '/sar/loc_status']
+              '/sar/detections', '/sar/exit', '/cmd_vel', '/sar/odom', '/sar/tracking_ok', '/sar/loc_status',
+              '/micro_ros_arduino_subscriber']     # steering*1000 + throttle actually sent to the car
 
 
 def _corner(name, course):
@@ -77,6 +82,7 @@ def _nodes(context):
     p = [params, over]
     det = LaunchConfiguration('detector').perform(context).lower() in ('true', '1', 'yes')
     mis = LaunchConfiguration('mission').perform(context).lower() in ('true', '1', 'yes')
+    manual = LaunchConfiguration('manual').perform(context).lower() in ('true', '1', 'yes')
     nodes = [Node(package='sar_mission', executable='depth_scan', parameters=[params, {'start_corner': corner}],
                   output='screen')]
     if known or guard:
@@ -88,11 +94,26 @@ def _nodes(context):
         nodes.append(Node(package='sar_mission', executable='map_diff', parameters=p, output='screen'))
     if det:
         nodes.append(Node(package='sar_mission', executable='board_detector', parameters=p, output='screen'))
-    for exe in ('target_tracker', 'exit_detector', 'path_planner', 'local_driver'):
+    for exe in ('target_tracker', 'exit_detector') + (() if manual else ('path_planner', 'local_driver')):
         nodes.append(Node(package='sar_mission', executable=exe, parameters=p, output='screen'))
-    if mis:
+    if manual:
+        print('[car.launch] manual:=true: nothing drives; steer with the remote (do not press O)')
+    elif mis:
         nodes.append(Node(package='sar_mission', executable='mission_manager', parameters=p, output='screen'))
     return nodes
+
+
+def _bag(context):
+    if LaunchConfiguration('bag').perform(context).lower() not in ('true', '1', 'yes'):
+        return []
+    manual = LaunchConfiguration('manual').perform(context).lower() in ('true', '1', 'yes')
+    # a new folder every run (ros2 bag refuses an existing one): ~/bags/mission_<MMDD_HHMMSS>
+    # bag_qos.yaml: record /sar/scan best effort, as it is published (2 Dec: 0 scans recorded)
+    name = ('manual_' if manual else 'mission_') + time.strftime('%m%d_%H%M%S')
+    return [ExecuteProcess(cmd=['ros2', 'bag', 'record', '-o', os.path.expanduser('~/bags/' + name),
+                                '--qos-profile-overrides-path',
+                                os.path.join(get_package_share_directory('sar_mission'), 'config', 'bag_qos.yaml')]
+                           + BAG_TOPICS, output='screen')]
 
 
 def generate_launch_description():
@@ -109,15 +130,10 @@ def generate_launch_description():
                               description='remove ZED tracking jumps (localizer node); false = raw ZED odometry'),
         DeclareLaunchArgument('test_mode', default_value='false', description='short run: car stops 90 s after it first moves'),
         DeclareLaunchArgument('bag', default_value='true', description='record a small rosbag of the run'),
+        DeclareLaunchArgument('manual', default_value='false',
+                              description='hand-driving run: no planner/driver/mission; bag ~/bags/manual_<stamp>'),
         OpaqueFunction(function=_nodes),
-        # a new folder every run (ros2 bag refuses an existing one): ~/bags/mission_<MMDD_HHMMSS>
-        # bag_qos.yaml: record /sar/scan best effort, as it is published (2 Dec: 0 scans recorded)
-        ExecuteProcess(cmd=['ros2', 'bag', 'record', '-o',
-                            os.path.expanduser('~/bags/mission_' + time.strftime('%m%d_%H%M%S')),
-                            '--qos-profile-overrides-path',
-                            os.path.join(get_package_share_directory('sar_mission'), 'config', 'bag_qos.yaml')]
-                       + BAG_TOPICS,
-                       output='screen', condition=IfCondition(LaunchConfiguration('bag'))),
+        OpaqueFunction(function=_bag),
     ]
     try:
         zed = get_package_share_directory('zed_wrapper')

@@ -22,7 +22,7 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, Imu, LaserScan
-from std_msgs.msg import String
+from std_msgs.msg import Int32, String
 
 # topic, type, what it should do (Hz to call it OK, Hz below which it is BAD)
 TOPICS = [
@@ -36,6 +36,7 @@ TOPICS = [
     ('/sar/detections', String, 1.0, 0.3),
     ('/sar/driver_status', String, 5.0, 2.0),
     ('/cmd_vel', Twist, 5.0, 2.0),
+    ('/micro_ros_arduino_subscriber', Int32, 5.0, 2.0),   # what reaches the Arduino (hand or autonomous)
 ]
 
 
@@ -73,6 +74,8 @@ class Check(Node):
             for it in d.get('items', []):
                 src = it.get('source', 'detector')
                 c['classified' if it.get('probs') or it.get('label') else 'position only (%s)' % src] += 1
+        elif name == '/micro_ros_arduino_subscriber':
+            c['steer %d throttle %d' % (m.data // 1000, m.data % 1000)] += 1
         elif name == '/sar/driver_status':
             c[m.data.split(' ')[0].split(':')[0]] += 1
 

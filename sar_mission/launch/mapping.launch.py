@@ -36,7 +36,7 @@ from launch_ros.actions import Node
 BAG_TOPICS = ['/zed/zed_node/odom', '/zed/zed_node/imu/data', '/zed/zed_node/rgb/camera_info', '/tf',
               '/tf_static', '/sar/scan', '/sar/floor', '/sar/grid', '/sar/path', '/sar/mapper_status',
               '/cmd_vel', '/map', '/rtabmap/mapGraph', '/rtabmap/info', '/sar/odom', '/sar/tracking_ok',
-              '/sar/loc_status']
+              '/sar/loc_status', '/micro_ros_arduino_subscriber']
 IMAGE_TOPICS = ['/zed/zed_node/rgb/image_rect_color/compressed']
 RTAB_EXTRA = '--Grid/RangeMax 4.0 --Grid/RayTracing true'
 
