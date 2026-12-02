@@ -123,7 +123,11 @@ def generate_launch_description():
         zed = get_package_share_directory('zed_wrapper')
         items.append(IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(zed, 'launch', 'zed_camera.launch.py')),
-            launch_arguments={'camera_model': 'zed2'}.items(),
+            # zed_override.yaml: colour and depth images at 640 x 360 (2 Dec they came at 320 x 180, too
+            # small to read a card beyond ~1.5 m). Check: ros2 param get /zed/zed_node general.pub_downscale_factor
+            launch_arguments={'camera_model': 'zed2',
+                              'ros_params_override_path': os.path.join(
+                                  get_package_share_directory('sar_mission'), 'config', 'zed_override.yaml')}.items(),
             condition=IfCondition(LaunchConfiguration('launch_zed'))))
     except Exception:   # noqa: BLE001 - zed_wrapper not installed (e.g. on the laptop)
         pass

@@ -196,7 +196,10 @@ target_tracker:
 
 exit_detector:
   ros__parameters:
-    use_camera: true
+    use_camera: false           # 2 Dec: true read the squash court's red floor lines and the red tape round the
+                                # cones as red exit zones (86 "red" votes in one run; picked red with no star) and
+                                # costs CPU. The zone colours come from the course file; stars still arrive from
+                                # board_detector. true = old behaviour (colour mats/sign from the camera)
     rgb_topic: "/zed/zed_node/rgb/image_rect_color"
     sign_from_blobs: true       # until YOLO knows the exit sign
     s_min: 115                  # calibrate on site (lock ZED white balance + exposure first)

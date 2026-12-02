@@ -1,0 +1,10 @@
+# Passed to the ZED wrapper by car.launch.py (launch_zed:=true) as ros_params_override_path.
+# 2 Dec: the wrapper published at 1/4 size (320 x 180). A card 2 m away was then ~30 px tall,
+# below board_detector's match_min_px (40), and no card was read in the whole run.
+# 2 = 640 x 360: cards >= 40 px out to about 3.5 m. Offline, on our real ZED card frames:
+# 1280x720 80% of frames read, 640x360 58%, 320x180 33%; 640 costs ~1.3x the CPU of 320.
+# If you start the ZED yourself, add: ros_params_override_path:=<this file>
+/**:
+  ros__parameters:
+    general:
+      pub_downscale_factor: 2.0
