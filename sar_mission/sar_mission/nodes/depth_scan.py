@@ -85,12 +85,14 @@ class DepthScan(Node):
         fx, fy, cx, cy = self.K
         pts, _, missing, grid_uv = depth_to_points(depth, fx, fy, cx, cy, self.step, self.range_max)
         fit = None if self.floor_mode == 'fixed' else fit_floor(pts, cam_height=self.cam_height, rng=self.rng)
+        imu_tilt = False
         if self.floor_mode == 'fixed':
             if self.tilt is not None:
                 tr = self.tilt.at(msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec, (self.pitch, self.roll))
                 if tr is not None:
                     self.plane = fixed_floor_plane(self.cam_height, tr[0], tr[1])
                     self.imu_used += 1
+                    imu_tilt = True
                 else:
                     self.plane = fixed_floor_plane(self.cam_height, self.pitch, self.roll)
                     self.imu_missed += 1
@@ -135,7 +137,7 @@ class DepthScan(Node):
         self.scan_pub.publish(scan)
         self.floor_pub.publish(U.json_msg({'frame': msg.header.frame_id, 'mode': self.floor_mode,
                                            'n': [float(v) for v in n],
-                                           'd': float(d), 'inliers': float(frac),
+                                           'd': float(d), 'inliers': float(frac), 'imu_tilt': imu_tilt,
                                            'pitch_deg': math.degrees(math.asin(max(-1.0, min(1.0, -n[2]))))}))
 
 
