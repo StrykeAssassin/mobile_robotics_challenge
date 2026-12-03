@@ -45,7 +45,8 @@ def generate_launch_description():
     share = get_package_share_directory('sar_mission')
     # car.yaml first (camera, floor, arena, car, depth_scan: one place for them), then mapping.yaml
     params = [os.path.join(share, 'config', 'car.yaml'), os.path.join(share, 'config', 'mapping.yaml')]
-    over = params + [{'start_corner': LaunchConfiguration('start_corner')}]
+    over = params + [{'start_corner': LaunchConfiguration('start_corner'),
+                      'course_file': os.path.join(share, 'config', 'course_squash.yaml')}]
     # the mapper runs on the localizer's guarded odometry (ZED tracking jumps removed)
     guarded = over + [{'odom_topic': '/sar/odom', 'odom_frame': 'sar_map'}]
     stamp = time.strftime('%m%d_%H%M%S')   # a new bag folder every run: ros2 bag refuses an existing one
@@ -81,7 +82,10 @@ def generate_launch_description():
         zed = get_package_share_directory('zed_wrapper')
         actions.append(IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(zed, 'launch', 'zed_camera.launch.py')),
-            launch_arguments={'camera_model': 'zed2'}.items(),
+            # zed_override.yaml: images at 640 x 360 as in car.launch.py (less CPU: 3 Dec the Jetson was at
+            # load 11 and the depth scan dropped out)
+            launch_arguments={'camera_model': 'zed2',
+                              'ros_params_override_path': os.path.join(share, 'config', 'zed_override.yaml')}.items(),
             condition=IfCondition(LaunchConfiguration('zed'))))
         # Tutorial 4's RTAB-Map command, as a delayed include (after the ZED is up)
         actions.append(TimerAction(period=8.0, actions=[IncludeLaunchDescription(

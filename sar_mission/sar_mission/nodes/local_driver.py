@@ -50,6 +50,8 @@ class LocalDriver(Node):
             reverse_time_max=float(U.param(self, 'reverse_time_max', 2.0)),
             reverse_grow=float(U.param(self, 'reverse_grow', 0.5)),
             reverse_reset=float(U.param(self, 'reverse_reset', 1.0)),
+            rear_need=float(U.param(self, 'rear_need', 0.35)),
+            rear_check=float(U.param(self, 'rear_check', 0.4)),
             steer_options=opts,
         )
         arena = U.arena_from_params(self)
@@ -58,6 +60,15 @@ class LocalDriver(Node):
         self.fence_margin = float(U.param(self, 'fence_margin', 0.0))
         self.zone_keep_out = bool(U.param(self, 'zone_keep_out', True))
         fence = mission_fence(arena, self.fence_margin, self.zone_keep_out) if self.use_fence else None
+        # known course (prior_map:=course): the mapped pieces join the fence, so a reverse knows what is
+        # behind the car (the camera faces forward; 3 Dec most collisions were on reverse)
+        if fence is not None and str(U.param(self, 'prior_map', '') or '') == 'course' and \
+                bool(U.param(self, 'pieces_in_fence', True)):
+            course = U.course_from_params(self)
+            if course and course['obstacles']:
+                from ..core.course import piece_outline_points
+                fence = list(fence) + [arena.to_odom(x, y) for x, y in piece_outline_points(course)]
+                self.get_logger().info('fence: walls + %d mapped pieces' % len(course['obstacles']))
         self.logic = DriverLogic(dp, fence=fence)
         self.exit_open = False
         self.shaper = SteeringShaper(mode, lock_angular=float(U.param(self, 'lock_angular', 0.15)),

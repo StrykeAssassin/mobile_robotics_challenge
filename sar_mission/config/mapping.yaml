@@ -27,13 +27,16 @@ auto_mapper:
     radius_spread: 0.25         # turns are planned to be safe even if 25% tighter or wider
     steer_hold: 0.5             # s: minimum time between steering changes
     wp_tolerance: 1.0
-    reverse_linear: -0.3        # reverse speed sent when boxed in (1.5 s at a time)
+    reverse_linear: -0.2        # reverse speed sent when boxed in (3 Dec: -0.3 too strong)
     reverse_double_tap: false   # true if the car only reverses after a brake tap (reverse, stop, reverse)
     clearance: 0.3              # same as the mission (0.4 left no way past the obstacles)
     inflation: 0.3
     fence_margin: 0.3           # the walls are real: keep 0.3 m off them
     # --- stopping ---
     coverage_goal: 0.97
+    min_rings: 2                # stop once coverage_goal is reached after 2 laps (no ring_rev/frontiers)
+    wp_block_time: 15.0         # s without progress before a waypoint is skipped (was 40)
+    use_course_map: true        # course_file (set by mapping.launch.py): ring = its search_loop, legs clear
     max_time: 2700.0            # s (45 min); stop earlier any time with /sar/mapper_enable false
     jump_threshold: 0.3         # odometry jump (m) that means tracking was lost
     jump_pause: 4.0

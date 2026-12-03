@@ -79,7 +79,9 @@ def ring(arena, entry_xy, entry_heading=None, inset=3.0, mid_pull=0.0, point_spa
     iy = inset if inset_y is None else inset_y
     xl, xh = inset, arena.size_x - inset
     yl, yh = iy, arena.size_y - iy
-    mx, my = arena.size_x / 2.0, arena.size_y / 2.0
+    if bounds:   # (x_low, y_low, x_high, y_high): the course file's search_loop, fitted between the pieces
+        xl, yl, xh, yh = bounds
+    mx, my = (xl + xh) / 2.0, (yl + yh) / 2.0
     c = min(corner_cut, (xh - xl) / 2.0 - 1e-3, (yh - yl) / 2.0 - 1e-3)
     c = max(c, 0.0)
 

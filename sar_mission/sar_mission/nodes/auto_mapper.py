@@ -61,8 +61,15 @@ class AutoMapper(Node):
                           reverse_time_max=float(U.param(self, 'reverse_time_max', 2.0)),
                           reverse_grow=float(U.param(self, 'reverse_grow', 0.5)),
                           reverse_reset=float(U.param(self, 'reverse_reset', 1.0)),
-                          reverse_allowed=bool(U.param(self, 'reverse_allowed', False)))
-        self.driver = DriverLogic(dp, fence=fence_points(self.arena, float(U.param(self, 'fence_margin', 0.8))))
+                          reverse_allowed=bool(U.param(self, 'reverse_allowed', False)),
+                          rear_need=float(U.param(self, 'rear_need', 0.35)),
+                          rear_check=float(U.param(self, 'rear_check', 0.4)))
+        fence = fence_points(self.arena, float(U.param(self, 'fence_margin', 0.8)))
+        course = U.course_from_params(self)
+        if course and course.get('obstacles') and bool(U.param(self, 'use_course_map', True)):
+            from ..core.course import piece_outline_points
+            fence = list(fence) + [self.arena.to_odom(x, y) for x, y in piece_outline_points(course)]
+        self.driver = DriverLogic(dp, fence=fence)
         phases = list(U.param(self, 'phases', ['ring', 'ring', 'lanes_x', 'lanes_y', 'ring_rev', 'frontiers']))
         mp = MapperParams(
             phases=phases,
@@ -76,8 +83,21 @@ class AutoMapper(Node):
             steer_change_pause=float(U.param(self, 'steer_change_pause', 0.8)),
             wp_tolerance=float(U.param(self, 'wp_tolerance', 1.0)),
             coverage_goal=float(U.param(self, 'coverage_goal', 0.97)),
+            min_rings=int(U.param(self, 'min_rings', 2)),
+            wp_block_time=float(U.param(self, 'wp_block_time', 40.0)),
             max_time=float(U.param(self, 'max_time', 2700.0)),
             turn_radius=turn_radius)
+        # the known course (course_file): the ring follows its search_loop, clear of the pieces, and
+        # every leg is checked against the map (3 Dec: the 1.5 m-inset ring ran into pieces, 5 waypoints
+        # skipped after 40 s each)
+        if course and course.get('obstacles') and bool(U.param(self, 'use_course_map', True)):
+            from ..core.course import course_prior
+            mp.prior = course_prior(course)
+            loop = course.get('search_loop')
+            if loop:
+                mp.ring_bounds, mp.ring_corner = loop['bounds'], loop['corner_radius']
+            self.get_logger().info('course map: %d pieces; ring %s' % (
+                len(course['obstacles']), 'from search_loop %s' % (loop['bounds'],) if loop else 'at ring_inset'))
         self.logic = MapperLogic(mp, self.arena, self.grid, self.driver, self.planner)
         self.shaper = SteeringShaper(mode, lock_angular=float(U.param(self, 'lock_angular', 0.15)))
         self.slow = float(U.param(self, 'slow_linear', 0.3))

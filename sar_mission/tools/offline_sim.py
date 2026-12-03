@@ -242,7 +242,12 @@ def run(seed, args, verbose=False):
                                                  ('min_need', args.min_need), ('reverse_time', args.reverse_time),
                                                  ('reverse_patience', args.reverse_patience)) if v > 0))
     if small:
-        driver = DriverLogic(dp, fence=mission_fence(arena, args.fence_margin, not args.no_zone_fence))
+        fence = mission_fence(arena, args.fence_margin, not args.no_zone_fence)
+        mc = args.map_course or args.course_data
+        if args.known_map and mc and not args.no_pieces_in_fence:   # as local_driver: mapped pieces in the fence
+            from sar_mission.core.course import piece_outline_points
+            fence = list(fence) + [arena.to_odom(x, y) for x, y in piece_outline_points(mc)]
+        driver = DriverLogic(dp, fence=fence)
     else:
         driver = DriverLogic(dp, fence=fence_points(arena, 0.6))
     exit_open = False
@@ -671,6 +676,7 @@ def main():
     ap.add_argument('--map-course-file', default='',
                     help='known map from this course file, driving on --course-file (pieces moved)')
     ap.add_argument('--loop-pattern', default='ring', help='laps on the search loop: ring, or ring,figure8')
+    ap.add_argument('--no-pieces-in-fence', action='store_true', help='driver fence without the mapped pieces')
     ap.add_argument('--search-loop', action='store_true',
                     help='laps of the course file search_loop instead of ring/figure-8 (3 Dec: fewer cards found)')
     ap.add_argument('--no-search-loop', action='store_true', help='(default now; kept for old command lines)')

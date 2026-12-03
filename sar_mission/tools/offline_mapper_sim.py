@@ -30,15 +30,31 @@ from sim_car import SimCar  # noqa: E402
 
 def run(seed, args):
     rng = np.random.RandomState(500 + seed)
-    lay = L.generate(seed=seed)
-    world = SimWorld(lay, rng)
-    start = start_pose_from_corner(args.corner, lay['arena'], 1.5, 'edge')
-    arena = ArenaFrame(start, lay['arena'], lay['search_min'], lay['search_max'])
+    course = None
+    if args.course_file:   # the squash court from the scan
+        from sar_mission.core.course import corner_for, course_prior, load_course
+        course = load_course(args.course_file)
+        corner = corner_for(args.corner, course)
+        lay = L.generate_challenge(seed=seed, arena=tuple(course['arena_size']), n_boards=12, start_corner=corner,
+                                   obstacles=course['obstacles'])
+        world = SimWorld(lay, rng)
+        start = start_pose_from_corner(corner, lay['arena'], lay.get('zone', 1.5) / 2.0, 'edge')
+        arena = L.arena_frame(lay, start)
+    else:
+        lay = L.generate(seed=seed)
+        world = SimWorld(lay, rng)
+        start = start_pose_from_corner(args.corner, lay['arena'], 1.5, 'edge')
+        arena = ArenaFrame(start, lay['arena'], lay['search_min'], lay['search_max'])
     grid = LiveGrid(-23.0, -23.0, 46.0, 0.1)
     planner = RoutePlanner(grid, coarse_factor=2, inflation=0.4)
     driver = DriverLogic(DriverParams(turn_radius=args.turn_radius, reverse_allowed=args.reverse),
-                         fence=fence_points(arena))
-    mp = MapperParams(max_time=args.max_time, turn_radius=args.turn_radius)
+                         fence=fence_points(arena, args.fence_margin))
+    mp = MapperParams(max_time=args.max_time, turn_radius=args.turn_radius, phases=args.phases.split(','),
+                      ring_inset=args.ring_inset, wp_block_time=args.block_time, min_rings=args.min_rings)
+    if course is not None and args.course_map:
+        mp.prior = course_prior(course)
+        if course.get('search_loop'):
+            mp.ring_bounds, mp.ring_corner = course['search_loop']['bounds'], course['search_loop']['corner_radius']
     car = SimCar(rng, args.true_radius or args.turn_radius, args.speed, wonky=not args.ideal, reverse=args.reverse)
     mapper = MapperLogic(mp, arena, grid, driver, planner)
     shaper = SteeringShaper('three_value')
@@ -67,7 +83,7 @@ def run(seed, args):
             if status == 'done':
                 break
             ang = shaper.angular(u, t)
-            level, steer = interpret_car_cmd({0: 0.0, 1: 0.3}[lev], ang)
+            level, steer = interpret_car_cmd({0: 0.0, 1: 0.3, -1: -0.3}[lev], ang)
         if k % 200 == 0:
             cover_log.append((round(t), round(100 * known_fraction(grid, arena))))
         v, w = car.step(t, level, steer)
@@ -142,6 +158,13 @@ def main():
     ap.add_argument('--speed', type=float, default=0.35)
     ap.add_argument('--reverse', action='store_true')
     ap.add_argument('--max-time', type=float, default=2700.0)
+    ap.add_argument('--course-file', default='', help='squash court course yaml (else the old 20 m arena)')
+    ap.add_argument('--fence-margin', type=float, default=0.8)
+    ap.add_argument('--course-map', action='store_true', help='mapper uses the course map: search_loop ring, legs clear')
+    ap.add_argument('--phases', default='ring,ring,lanes_x,lanes_y,ring_rev,frontiers')
+    ap.add_argument('--ring-inset', type=float, default=2.5)
+    ap.add_argument('--block-time', type=float, default=40.0)
+    ap.add_argument('--min-rings', type=int, default=99, help='stop after this many laps once coverage is reached')
     ap.add_argument('-v', '--verbose', action='store_true')
     args = ap.parse_args()
     seeds = [args.seed]

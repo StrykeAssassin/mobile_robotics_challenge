@@ -50,6 +50,12 @@ class MapperParams(object):
         self.frontier_timeout = 40.0
         self.frontier_reach = 2.0        # a frontier only needs to be SEEN: close enough is enough
         self.coverage_goal = 0.97
+        self.min_rings = 2               # stop after this many ring laps once coverage_goal is reached
+                                         # (3 Dec: 99% seen after the first lap, then 2 more phases)
+        self.ring_bounds = None          # (x0, y0, x1, y1) arena: the course file's search_loop
+        self.ring_corner = 1.2
+        self.prior = None                # course map: route points AND legs kept clear of its pieces
+        self.route_clearance = 0.25
         self.max_time = 2700.0
         self.replan_period = 1.0
         for k, v in kw.items():
@@ -170,6 +176,11 @@ class MapperLogic(object):
                 self.log(now, 'survey finished: %.0f%% of the arena mapped, %.0f m driven'
                          % (100 * known_fraction(self.grid, self.arena), self.odometer))
                 return
+            rings_done = sum(1 for ph in self.p.phases[:self.phase_i] if ph in (RING, RING_REV))
+            if rings_done >= self.p.min_rings and known_fraction(self.grid, self.arena) >= self.p.coverage_goal:
+                self.log(now, 'coverage goal reached after %d ring laps: skipping the rest' % rings_done)
+                self.phase_i = len(self.p.phases)
+                continue
             self.phase = self.p.phases[self.phase_i]
             route = self._build(pose)
             if route or self.phase == FRONTIERS:
@@ -186,7 +197,11 @@ class MapperLogic(object):
         ax, ay = a.to_arena(pose.x, pose.y)
         heading = a.yaw_to_arena(pose.yaw)
         if self.phase in (RING, RING_REV):
-            ring = W.ring(a, (ax, ay), heading, inset=self.p.ring_inset)
+            if self.p.ring_bounds:
+                ring = W.ring(a, (ax, ay), heading, bounds=self.p.ring_bounds, corner_cut=self.p.ring_corner,
+                              point_spacing=1.0)
+            else:
+                ring = W.ring(a, (ax, ay), heading, inset=self.p.ring_inset)
             if self.phase == RING_REV:
                 ring = [ring[0]] + ring[1:][::-1]
             pts = ring
@@ -196,6 +211,9 @@ class MapperLogic(object):
                           axis='x' if self.phase == LANES_X else 'y')
         else:
             return []
+        if self.p.prior is not None:
+            from .known_route import clean_route
+            pts = clean_route(self.p.prior, pts, self.p.route_clearance, (a.size_x, a.size_y))
         return [a.to_odom(x, y) for x, y in pts]
 
     def _frontier_goal(self, now, pose):

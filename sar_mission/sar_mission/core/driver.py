@@ -67,6 +67,8 @@ class DriverParams(object):
         self.stuck_speed = 0.05
         self.rear_offset = 0.45           # pose (camera, ~0.2 m ahead of the axle) to the rear bumper
         self.rear_need = 0.35             # reverse only along an arc clear this far behind the car
+        self.rear_check = 0.4             # while reversing: stop when under 0.2 m of the next rear_check m is clear
+                                          # (sim 3 Dec: 0.6 / 0.8 left the car pushing forward into pieces)
         for k, v in kw.items():
             if not hasattr(self, k):
                 raise AttributeError('unknown driver param %s' % k)
@@ -274,7 +276,7 @@ class DriverLogic(object):
             return DriverOutput(0.0, 0, 'reached', front)
 
         if self.reverse_until is not None:
-            rear_ok = self.rear_free(pose, -self.reverse_side, horizon=0.4) >= 0.2
+            rear_ok = self.rear_free(pose, -self.reverse_side, horizon=p.rear_check) >= 0.2
             moving = self.slow_since is None or now - self.slow_since < p.reverse_patience
             if now < self.reverse_until and rear_ok and moving:
                 return self._stuck_check(now, DriverOutput(-self.reverse_side, -1, 'reversing', front), speed_est)

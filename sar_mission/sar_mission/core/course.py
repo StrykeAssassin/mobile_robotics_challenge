@@ -83,3 +83,25 @@ def course_prior(course, res=0.05, inflate=0.0):
                                'seed': 'course file'}, res=res, walls=True)
     pm.meta = {'frame': 'arena', 'source': 'course file obstacles (%d)' % len(course['obstacles'])}
     return pm
+
+
+def piece_outline_points(course, step=0.1):
+    """Points (arena frame) along the outline of every mapped piece. The driver adds them to its fence,
+    so a reverse knows about pieces behind the car that the forward-facing camera never saw."""
+    pts = []
+    for o in course['obstacles']:
+        if o['type'] == 'cone':
+            r = o['sx'] / 2.0
+            n = max(8, int(2 * math.pi * r / step))
+            pts += [(o['x'] + r * math.cos(2 * math.pi * k / n), o['y'] + r * math.sin(2 * math.pi * k / n))
+                    for k in range(n)]
+        else:
+            c, s = math.cos(o['yaw']), math.sin(o['yaw'])
+            hx, hy = o['sx'] / 2.0, o['sy'] / 2.0
+            corners = [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)]
+            for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1]):
+                n = max(2, int(math.hypot(bx - ax, by - ay) / step))
+                for k in range(n):
+                    lx, ly = ax + (bx - ax) * k / float(n), ay + (by - ay) * k / float(n)
+                    pts.append((o['x'] + c * lx - s * ly, o['y'] + s * lx + c * ly))
+    return pts
