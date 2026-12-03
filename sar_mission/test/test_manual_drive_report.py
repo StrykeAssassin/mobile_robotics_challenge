@@ -131,7 +131,7 @@ def make_bag(folder):
     def put(name, t, data):
         rows.append((ids[name], int(t * 1e9), data))
 
-    x, y, h = 2.0, 1.0, 0.0      # starts in open floor, heading +x... then turns
+    x, y, h = 0.75, 0.75, 0.0    # on the SW start mark, heading +x
     v = 0.0
     dt = 0.01
     t0 = 1000.0
@@ -159,8 +159,8 @@ def make_bag(folder):
         x += v * math.cos(h) * dt
         y += v * math.sin(h) * dt
         if k % 33 == 0:
-            put('/zed/zed_node/odom', t0 + t, odom_msg(t0 + t, x - 2.0, y - 1.0, h))
-            put('/sar/odom', t0 + t, odom_msg(t0 + t, x, y, h))
+            put('/zed/zed_node/odom', t0 + t, odom_msg(t0 + t, x - 0.75, y - 0.75, h))
+            put('/sar/odom', t0 + t, odom_msg(t0 + t, x - 0.75, y - 0.75, h))   # starts at zero, as on the car
         if k % 10 == 0:
             pitch = -5.7 + (2.0 if t - last_brake < 0.5 else 0.0)
             put('/zed/zed_node/imu/data', t0 + t, imu_msg(t0 + t, pitch))
@@ -189,7 +189,7 @@ def test_report_measures_the_made_up_car(tmp_path):
     make_bag(bag)
     out_json = str(tmp_path / 'car.json')
     res = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'manual_drive_report.py'), bag,
-                          '--json', out_json, '--marks', '2.0,1.0'],
+                          '--json', out_json, '--marks', '0.75,0.75'],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True,
                          env=dict(os.environ, PYTHONPATH=ROOT))
     print(res.stdout)

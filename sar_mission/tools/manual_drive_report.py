@@ -363,12 +363,13 @@ def section_pitch(bag, ct, cth):
 
 
 def arena_odometry(bag, course, start):
-    """Arena-frame poses: /sar/odom if the localizer ran, else the raw ZED odometry from the start mark."""
-    if '/sar/odom' in bag.topics:
-        od = odometry(bag, '/sar/odom')
-        if od is not None:
-            return od, '/sar/odom (localizer)'
-    od = odometry(bag, '/zed/zed_node/odom')
+    """Arena-frame poses. /sar/odom (the localizer's guarded odometry, jumps removed) if recorded, else
+    the raw ZED odometry; both start at zero where the car started (sar_map starts identical to the ZED
+    odometry), so they are placed on the course file's start mark for `start`."""
+    src = '/sar/odom (localizer)'
+    od = odometry(bag, '/sar/odom') if '/sar/odom' in bag.topics else None
+    if od is None:
+        od, src = odometry(bag, '/zed/zed_node/odom'), 'raw ZED odometry'
     if od is None or course is None:
         return None, 'none'
     s = course['starts'].get(start)
@@ -382,7 +383,7 @@ def arena_odometry(bag, course, start):
     od = dict(od)
     od['x'], od['y'] = s.x + c * lx - si * ly, s.y + si * lx + c * ly
     od['yaw'] = od['yaw'] - h0 + s.yaw
-    return od, 'raw ZED odometry from the %s start mark (no localizer in this bag)' % start
+    return od, '%s, placed on the %s start mark (the car must have started there, facing along the wall)' % (src, start)
 
 
 def section_scan(bag, pod, prior, offset, unknown_range, every):
@@ -526,6 +527,10 @@ def section_cards(bag, pod, cards):
     return {'card_range_half': far}
 
 
+def _ok(x):
+    return x is not None and x == x
+
+
 def suggestions(speed, resp, lock, rev, pitch, scan):
     print('\nSUGGESTED SETTINGS (check against what you saw before changing anything)')
     model = {}
@@ -544,9 +549,9 @@ def suggestions(speed, resp, lock, rev, pitch, scan):
         k = min(speed)
         model['speed'] = round(speed[k], 3)
         print('   sim       --speed %.2f  (%s; 0.35 assumed so far)' % (speed[k], 'throttle %d' % k if k else 'fastest steady speed driven'))
-    if resp.get('lag_on') == resp.get('lag_on'):
+    if _ok(resp.get('lag_on')):
         model['lag_on'] = round(resp['lag_on'], 2)
-    if resp.get('roll_time') == resp.get('roll_time'):
+    if _ok(resp.get('roll_time')):
         model['decel_time'] = round(max(resp['roll_time'] - 0.4, 0.2), 2)
         model['lag_off'] = 0.4
         print('   sim       lag_on %.2f s, stops in %.1f s / %.2f m (assumed 0.95 s, 1.2 s, 0.3-0.4 m)' % (
