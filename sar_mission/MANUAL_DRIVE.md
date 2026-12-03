@@ -1,6 +1,6 @@
 # Manual mapping and measurement drive
 
-Two runs, both driven by hand with the remote. Nothing plans or drives. **Never press O.**
+Two runs, both driven by hand with the remote. Nothing plans or drives. **Press O once after launching** to switch car control to the joystick, and press O again afterwards to go back to autonomous.
 
 - **Run 1 (about 10 min), the one that matters.** The sensors, localizer and card reader run and everything is recorded. `tools/manual_drive_report.py` turns the bag into numbers:
   - the car's speed, turn radius, stopping distance and reverse;
@@ -45,7 +45,7 @@ python3 ~/mobile_robotics_challenge/sar_mission/tools/health_check.py           
 - **T3.** If you start the ZED in its own terminal as before, leave out `launch_zed:=true`, and start the ZED with the car already on the yellow start mark. Wait for `START CHECK (map) OK`.
 - **T4.** Steer a little while it runs. `/micro_ros_arduino_subscriber` must show changing `steer … throttle …` values. If it says NONE, send `ros2 topic list` before driving.
 
-**Never press O.** Then drive:
+**Press O once** (T2 shows `Button 0 Pressed once!`): the remote now drives. Then:
 
 1. **START.** Put the car on the yellow start mark facing blue, and wait 5 s.
 2. Drive slowly onto the blue line and along the bottom side, between the box on the wall and the cones. Stop on **mark 2**.
