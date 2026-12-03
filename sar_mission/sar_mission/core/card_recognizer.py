@@ -270,7 +270,7 @@ class CardRecognizer(object):
                 hgt, wid = max(hl, hr), (wt + wb) / 2.0
                 if hgt < min_h or wid < 4:
                     continue
-                if not (1.15 <= (hl + hr) / 2.0 / wid <= 3.8):         # tall, not wide
+                if not (MIN_ASPECT <= (hl + hr) / 2.0 / wid <= 3.8):    # tall (or a leaning card, foreshortened)
                     continue
                 if min(hl, hr) / max(hl, hr) < 0.55 or min(wt, wb) / max(wt, wb) < 0.6:
                     continue
@@ -641,7 +641,7 @@ def _card_shaped(q):
     """A (refined) outline that could be a card: taller than wide (a card turned up to ~70 deg)."""
     hgt = (np.linalg.norm(q[3] - q[0]) + np.linalg.norm(q[2] - q[1])) / 2.0
     wid = (np.linalg.norm(q[1] - q[0]) + np.linalg.norm(q[2] - q[3])) / 2.0
-    return wid > 2 and 1.1 <= hgt / wid <= 4.5
+    return wid > 2 and MIN_ASPECT - 0.05 <= hgt / wid <= 4.5
 
 
 # Star hue angles in the Lab a-b plane (degrees), after white-balancing on the paper. Green: ZED frames
@@ -649,6 +649,9 @@ def _card_shaped(q):
 # Skin (the raised fist) also sits near red; it is kept out because its blob reaches the left side of
 # the star box (the arm comes in from the figure), while the star sits in the corner.
 STAR_ANGLES = {'red': 20.0, 'yellow': 106.0, 'green': 168.0, 'blue': -80.0}   # office 27 Nov + squash court 1-3 Dec
+# Outline height / width: an upright card is 1.41; one leaning back against a wall, seen from the car
+# (camera ~0.15 m up), looks squat: 1.0-1.15 on 2 Dec (hostage photo). Was 1.15.
+MIN_ASPECT = 0.9    # 3 Dec, 640 px: +5 to +26 frames found per video, no new wrong classes
 STAR_BOX = (0.0, 0.36, 0.55, 1.0)          # y0, y1, x0, x1 as fractions of the card
 
 
