@@ -2,7 +2,7 @@
 
 Two runs, both driven by hand with the remote. Nothing plans or drives. **Never press O.**
 
-- **Run 1 (about 15 min), the one that matters.** The sensors, localizer and card reader run and everything is recorded. `tools/manual_drive_report.py` turns the bag into numbers:
+- **Run 1 (about 10 min), the one that matters.** The sensors, localizer and card reader run and everything is recorded. `tools/manual_drive_report.py` turns the bag into numbers:
   - the car's speed, turn radius, stopping distance and reverse;
   - the camera pitch swings;
   - phantom obstacles, measured against the course map;
@@ -14,25 +14,24 @@ Two runs, both driven by hand with the remote. Nothing plans or drives. **Never 
 
 Coordinates are in metres. The origin is the yellow (SW) corner, x runs along the long wall towards blue, and y towards red. Obstacles are where the 3 Dec scan puts them. Pieces move 0.1-0.4 m between placements, so treat them as "about here".
 
-## Marks to tape (tape measure from the yellow corner)
+## The route: one blue line
 
-| Mark | x | y | Where |
-|---|---|---|---|
-| L | 1.20 | 2.20 | start of the long lane, between the cone nearest yellow and the small box |
-| C4 | 5.72 | 2.60 | card lane, 4 m from the east wall |
-| C1 | 8.72 | 2.60 | card lane, 1 m from the east wall |
-| S | 4.60 | 0.90 | lap, south side, between the box on the south wall and the middle cone |
-| E | 9.00 | 3.19 | lap, east side |
-| N | 4.86 | 5.85 | lap, north side |
-| W | 1.30 | 3.19 | lap, west side |
+![Manual drive route](docs/manual_route.png)
 
-Also tape one card to the east (blue/green) wall at y = 2.60, at the usual card height, facing into the court.
+Follow the blue line from START, slowly, and stop for 3 s at every numbered circle.
 
-The lap is a rounded rectangle through S, E, N and W, with corners of 1.75 m radius. It is stored in the course file as `search_loop`. It keeps about 0.3 m from every piece, the most any smooth loop gets on this court with the car's turning circle.
+**Before you start, tape 4 marks** (the black squares), measuring from the yellow corner. The first number runs along the long wall towards blue, the second towards red:
+
+| Mark | Along | Across |
+|---|---|---|
+| 2 | 4.60 m | 0.90 m |
+| 3 | 9.00 m | 3.19 m |
+| 4 | 3.30 m | 5.85 m |
+| 5 | 1.30 m | 3.19 m |
+
+Also tape a card to the blue/green end wall, 2.50 m from the yellow side wall, facing into the court.
 
 ## Run 1: measurement drive
-
-![Run 1](docs/manual_run1.png)
 
 On the car, in separate terminals (`source ~/ros2_ws/install/setup.bash` in each):
 
@@ -44,18 +43,20 @@ python3 ~/mobile_robotics_challenge/sar_mission/tools/health_check.py           
 ```
 
 - **T3.** If you start the ZED in its own terminal as before, leave out `launch_zed:=true`, and start the ZED with the car already on the yellow start mark. Wait for `START CHECK (map) OK`.
-- **T4.** Steer a little while it runs. `/micro_ros_arduino_subscriber` must show changing `steer … throttle …` values, and the colour image must be `640 x 360`. If the Arduino line says NONE, the remote doesn't use that topic: send `ros2 topic list` before driving.
+- **T4.** Steer a little while it runs. `/micro_ros_arduino_subscriber` must show changing `steer … throttle …` values. If it says NONE, send `ros2 topic list` before driving.
 
-Hold the steering steady for at least 1.5 s at a time, and stand still for 3 s after every stop.
+**Never press O.** Then drive:
 
-| # | What | How |
-|---|---|---|
-| 1 | Rest | Car on the yellow start mark facing blue, still for 5 s. |
-| 2 | Straights and reverse | Drive to **L** and face east. Go straight about 4 m, stop, reverse back to **L**, stop. Do this twice at slow speed and twice at normal speed. |
-| 3 | Cone passes | Drive past the middle cone, about (5.69, 1.37), heading east from x 4.9 to 6.9: 0.5 m south of it (y about 0.87, the lap line), 0.5 m north (y about 1.87) and 1 m north (y about 2.37). If the cone sits elsewhere today, keep the same distances from it. On the last pass, stop level with it. |
-| 4 | Card | From **C4** facing the card, creep towards the wall. Stop for 3 s at C4 (4 m), then at about 3 m, 2 m and 1.5 m, and at **C1** (1 m). Reverse out. |
-| 5 | Lap | One slow lap anticlockwise through S, E, N and W, stopping for 3 s on each. |
-| 6 | Circles (optional) | Outside the court on open floor at least 4 × 4 m: two full-lock circles left and two right, slow. |
+1. **START.** Put the car on the yellow start mark facing blue, and wait 5 s.
+2. Drive slowly onto the blue line and along the bottom side, between the box on the wall and the cones. Stop on **mark 2**.
+3. Go round the blue corner and up the end, then stop on **mark 3**.
+4. Go round the green corner and **speed up to normal speed** along the top side, then brake to a stop on **mark 4**.
+5. Go round the red corner and down the side, then stop on **mark 5**.
+6. Go round the yellow corner and past the start area. Then follow the line as it curves up between the cones towards the card.
+7. **Stops 6–10:** stop for 3 s each time the card is about **4, 3, 2, 1.5 and 1 m** away.
+8. **Reverse** straight back about 2 m, then stop. Drive forward about 1.5 m, then stop. Reverse 2 m again, then stop.
+
+Keep the steering steady, without small corrections. It's fine to be off the line by 20–30 cm.
 
 Keep people off the court. When you're done, press Ctrl+C in T3 so the bag closes cleanly. The bag goes to `~/bags/manual_<MMDD_HHMMSS>`.
 
@@ -66,8 +67,8 @@ ssh nvidia@<car-ip> "cd ~ && tar czf - bags/manual_* sar_run" > ~/Documents/GitH
 cd ~/Documents/GitHub/Robotics && mkdir -p manual_1203 && tar xzf manual_1203.tgz -C manual_1203
 cd mobile_robotics_challenge/sar_mission
 python3 tools/manual_drive_report.py ../../manual_1203/bags/manual_<MMDD_HHMMSS> --start yellow \
-    --marks "0.75,0.75;1.2,2.2;5.72,2.6;8.72,2.6;4.6,0.9;9.0,3.19;4.86,5.85;1.3,3.19" \
-    --cards "9.70,2.60" --json car_model.json
+    --marks "0.75,0.75;4.6,0.9;9.0,3.19;3.3,5.85;1.3,3.19" \
+    --cards "9.70,2.50" --json car_model.json
 python3 tools/offline_sim.py --course-file config/course_squash.yaml --corner yellow --known-map \
     --cards-on-obstacles --lag --reverse --car-model car_model.json
 ```
@@ -83,8 +84,6 @@ What the report prints, and what each part changes:
 
 ## Run 2 (optional): RTAB-Map map by hand
 
-![Run 2](docs/manual_run2.png)
-
 1. Stop Run 1's launch (and the ZED, if you started it separately). Put the car back on the yellow start mark facing blue.
 2. Launch (T3). It starts the ZED, RTAB-Map, the depth scan and a bag; nothing drives:
 
@@ -92,10 +91,7 @@ What the report prints, and what each part changes:
    ros2 launch sar_mission mapping.launch.py start_corner:=SW drive:=false
    ```
 
-3. Wait 15 s, then drive slowly. Pause for about 1 s every metre or so, and don't turn on the spot:
-   - **A:** two laps anticlockwise through S, E, N and W.
-   - **B:** one lap clockwise.
-   - **C:** the two middle lanes, east along y = 2.2 (from x 1.2 to 6.5), then west along y = 4.2 (from x 7.0 to 1.3).
+3. Wait 15 s. Then drive **the same blue line**, slowly and without the stops: **twice round the loop**, then the curve up towards the card end. Pause for about 1 s every metre or so.
 4. Save the maps **before** stopping the launch (T4):
 
    ```bash
