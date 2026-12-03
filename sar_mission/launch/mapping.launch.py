@@ -67,8 +67,11 @@ def generate_launch_description():
                  condition=IfCondition(LaunchConfiguration('drive')))]),
         Node(package='sar_mission', executable='localizer', parameters=over + [{'prior_map': '', 'odom_guard': True}],
              output='screen'),
+        # bag_qos.yaml: record the best-effort /sar/scan and /sar/odom (else 0 messages, as on 2 Dec)
         ExecuteProcess(cmd=['ros2', 'bag', 'record', '-o',
-                            os.path.expanduser('~/bags/mapping_run_' + stamp)] + BAG_TOPICS,
+                            os.path.expanduser('~/bags/mapping_run_' + stamp),
+                            '--qos-profile-overrides-path', os.path.join(share, 'config', 'bag_qos.yaml')]
+                       + BAG_TOPICS,
                        output='screen', condition=IfCondition(LaunchConfiguration('bag'))),
         ExecuteProcess(cmd=['ros2', 'bag', 'record', '-o',
                             os.path.expanduser('~/bags/mapping_images_' + stamp)] + IMAGE_TOPICS,
