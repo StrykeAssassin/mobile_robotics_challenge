@@ -245,6 +245,91 @@ def section_reverse(od, th):
             'reverse_lag': med([o[1] for o in moved]), 'reverse_speed': med([-o[3] for o in moved])}
 
 
+def _steady(x, t, min_len, tol):
+    """[(i0, i1)] stretches at least min_len s long where x stays within tol of its running median."""
+    out, i, n = [], 0, len(x)
+    while i < n:
+        j = i
+        while j + 1 < n and abs(x[j + 1] - np.median(x[i:j + 2])) <= tol:
+            j += 1
+        if t[j] - t[i] >= min_len:
+            out.append((i, j))
+        i = j + 1
+    return out
+
+
+def section_motion(od):
+    """Sections 2-5 from the odometry alone (when the steering/throttle commands were not recorded)."""
+    t, v, w, hz = od['t'], od['v'].copy(), od['w'].copy(), od['hz']
+    print('\n2-5. MOTION FROM ODOMETRY ONLY (no usable commands: speeds and radii as driven)')
+    bad = (np.abs(v) > 1.5) | (np.abs(w) > 3.0)          # ZED tracking jumps, not motion
+    k = int(0.4 * hz)
+    for i in np.nonzero(bad)[0]:
+        bad[max(0, i - k):i + k + 1] = True
+    if bad.any():
+        print('   (%.0f s around ZED tracking jumps left out)' % (bad.sum() / hz))
+    v[bad] = 0.0
+    w[bad] = 0.0
+    fwd = float(np.sum(np.clip(v, 0, None)) / hz)
+    back = float(-np.sum(np.clip(v, None, 0)) / hz)
+    moving = np.abs(v) > 0.05
+    print('   %.0f s recorded, moving %.0f s: %.1f m forwards, %.1f m backwards, fastest %.2f m/s' % (
+        t[-1] - t[0], moving.sum() / hz, fwd, back, float(np.max(np.abs(v)))))
+    # speed: steady forward stretches
+    spd = [med(v[i0:i1 + 1]) for i0, i1 in _steady(v, t, 1.5, 0.06) if med(v[i0:i1 + 1]) > 0.1]
+    if spd:
+        lv = sorted(set(round(x / 0.05) * 0.05 for x in spd))
+        print('   steady speeds (1.5 s or more): ' + ', '.join('%.2f' % x for x in sorted(spd)) + ' m/s')
+    else:
+        print('   no steady stretch of 1.5 s')
+    # turning: steady yaw rate while moving
+    rad = {'left': [], 'right': []}
+    for i0, i1 in _steady(w, t, 1.0, 0.08):
+        vv, ww = v[i0:i1 + 1], w[i0:i1 + 1]
+        if med(np.abs(vv)) < 0.1 or med(np.abs(ww)) < 0.15:
+            continue
+        r = med(np.abs(vv / np.where(np.abs(ww) > 1e-3, ww, 1e-3)))
+        rad['left' if med(ww * np.sign(vv)) > 0 else 'right'].append(r)
+    lock = {}
+    for side in ('left', 'right'):
+        if rad[side]:
+            lock[side] = float(np.percentile(rad[side], 10))
+            print('   turning %-5s: tightest about %.2f m (%d stretches, median %.2f m)' % (
+                side, lock[side], len(rad[side]), med(rad[side])))
+        else:
+            print('   turning %-5s: no steady turn of 1 s' % side)
+    # stops: from moving to standing
+    rolls, rt = [], []
+    i = 1
+    while i < len(t):
+        if abs(v[i - 1]) > 0.15 and abs(v[i]) <= abs(v[i - 1]):
+            j = i
+            while j < len(t) and abs(v[j]) > 0.03 and np.sign(v[j]) == np.sign(v[i - 1]):
+                j += 1
+            if j < len(t) and abs(v[j]) <= 0.03 and t[j] - t[i] < 3.0:
+                k = i
+                while k > 0 and abs(v[k - 1]) >= abs(v[k]) - 0.01:   # back to where it started slowing
+                    k -= 1
+                rolls.append(float(np.sum(np.abs(v[k:j])) / hz))
+                rt.append(t[j] - t[k])
+                i = j
+        i += 1
+    if rolls:
+        print('   stops: slowing to standing took %.1f s / %.2f m (median of %d)' % (med(rt), med(rolls), len(rolls)))
+    # reverse
+    revs = [(i0, i1) for i0, i1 in runs((v < -0.05).astype(int), t, 0.3) if v[i0] < -0.05]
+    rev = {}
+    if revs:
+        sp = [float(-v[i0:i1 + 1].min()) for i0, i1 in revs]
+        print('   reversing: %d times, fastest %.2f m/s' % (len(revs), max(sp)))
+        rev = {'reverse_works': True, 'reverse_speed': med(sp), 'reverse_lag': float('nan')}
+    else:
+        print('   reversing: never')
+    resp = {'roll': med(rolls), 'roll_time': med(rt)} if rolls else {}
+    speed = {0: max(spd)} if spd else {}
+    return speed, resp, lock, rev
+
+
 def section_pitch(bag, ct, cth):
     print('\n6. PITCH (ZED IMU; negative = nose up)')
     try:
@@ -458,7 +543,7 @@ def suggestions(speed, resp, lock, rev, pitch, scan):
         model['speed_by_throttle'] = dict((str(k), round(v, 3)) for k, v in speed.items())
         k = min(speed)
         model['speed'] = round(speed[k], 3)
-        print('   sim       --speed %.2f  (throttle %d; 0.35 assumed so far)' % (speed[k], k))
+        print('   sim       --speed %.2f  (%s; 0.35 assumed so far)' % (speed[k], 'throttle %d' % k if k else 'fastest steady speed driven'))
     if resp.get('lag_on') == resp.get('lag_on'):
         model['lag_on'] = round(resp['lag_on'], 2)
     if resp.get('roll_time') == resp.get('roll_time'):
@@ -512,6 +597,12 @@ def main():
     speed, resp, lock, rev, pitch = {}, {}, {}, {}, {}
     if od is None:
         print('\nno ZED odometry: sections 2-5 skipped')
+    elif src != 'arduino' or len(np.unique(cs)) * len(np.unique(cth)) <= 1:
+        if src == 'arduino':
+            print('   (every command was steering %d, throttle %d: that is car_control idling. The remote does not'
+                  % (cs[0], cth[0]))
+            print('    drive the car through this topic: run "ros2 topic info -v %s" while driving by hand)' % ARDUINO)
+        speed, resp, lock, rev = section_motion(od)
     elif len(ct):
         st, th = cmd_at(ct, cs, cth, od['t'])
         speed = section_speed(od, st, th)
