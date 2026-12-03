@@ -43,8 +43,13 @@ def load_course(path):
         obstacles.append({'type': t, 'x': float(o['x']), 'y': float(o['y']),
                           'yaw': math.radians(float(o.get('yaw', 0.0))),
                           'sx': sx, 'sy': float(o.get('sy', sx)), 'h': float(o.get('h', 0.5))})
+    loop = None
+    sl = info.get('search_loop')
+    if sl:   # the search loop fitted between the obstacles: (x_low, y_low, x_high, y_high), corner radius
+        loop = {'bounds': (float(sl['x0']), float(sl['y0']), float(sl['x1']), float(sl['y1'])),
+                'corner_radius': float(sl.get('corner_radius', 1.75))}
     return {'arena_size': size, 'starts': starts, 'exits': exits, 'corner_colours': corners,
-            'obstacles': obstacles, 'check_points': info.get('check_points') or []}
+            'obstacles': obstacles, 'check_points': info.get('check_points') or [], 'search_loop': loop}
 
 
 def corner_for(name, course):
@@ -66,10 +71,15 @@ def gate_colours(course, default=('red', 'blue', 'green', 'yellow')):
     return list(default)
 
 
-def course_prior(course, res=0.05):
-    """PriorMap (arena frame) of the course file's fixed obstacles plus the walls."""
+def course_prior(course, res=0.05, inflate=0.0):
+    """PriorMap (arena frame) of the course file's fixed obstacles plus the walls. inflate (m) makes
+    every piece that much bigger (pieces move 0.1-0.4 m between placements; sim 3 Dec: 0.4 cut bumps
+    when they had moved ~0.2 m, but trapped the car twice in 8 runs when they had moved more)."""
     from .prior_map import PriorMap
-    pm = PriorMap.from_layout({'arena': course['arena_size'], 'obstacles': course['obstacles'],
+    obs = course['obstacles']
+    if inflate > 0:
+        obs = [dict(o, sx=o['sx'] + inflate, sy=o['sy'] + inflate) for o in obs]
+    pm = PriorMap.from_layout({'arena': course['arena_size'], 'obstacles': obs,
                                'seed': 'course file'}, res=res, walls=True)
     pm.meta = {'frame': 'arena', 'source': 'course file obstacles (%d)' % len(course['obstacles'])}
     return pm

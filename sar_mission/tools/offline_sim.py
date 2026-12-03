@@ -172,6 +172,8 @@ def run(seed, args, verbose=False):
     grid = LiveGrid(origin_x=-23.0, origin_y=-23.0, size_m=46.0, resolution=0.1)
     prior = loc = None
     if args.known_map:
+        if args.map_course:   # plan on another scan's layout (items moved between placements)
+            lay_map = dict(lay_map, obstacles=args.map_course['obstacles'])
         prior = PriorMap.from_layout(lay_map, res=0.05)
         if args.map_inflate > 0:     # the scan's blur: mapped pieces a bit bigger than they are
             prior = PriorMap.from_layout(dict(lay_map, obstacles=[dict(o, sx=o['sx'] + args.map_inflate,
@@ -179,11 +181,17 @@ def run(seed, args, verbose=False):
                                                                   for o in lay_map['obstacles']]), res=0.05)
         grid.seed_prior(prior, arena)
         if small:   # as mission_manager does in the small arena: the laps, cleaned against the map
-            ar = W.ArenaRoutes(arena, start, pattern=args.pattern.split(','), inset=ring_inset,
-                               corner_cut=args.ring_corner, f8_radius=args.f8_radius)
+            loop = (args.map_course or args.course_data or {}).get('search_loop') if args.search_loop else None
+            if loop:
+                ar = W.ArenaRoutes(arena, start, pattern=args.loop_pattern.split(','), corner_cut=loop['corner_radius'],
+                                   bounds=loop['bounds'], f8_radius=args.f8_radius)
+            else:
+                ar = W.ArenaRoutes(arena, start, pattern=args.pattern.split(','), inset=ring_inset,
+                                   corner_cut=args.ring_corner, f8_radius=args.f8_radius)
             dims = (arena.size_x, arena.size_y)
-            lanes = clean_route(prior, ar.first, args.route_clearance, dims)
-            ring_builder = lambda xy, hd: clean_route(prior, ar.ring(xy, hd), args.route_clearance, dims)
+            clr = 0.25 if loop else args.route_clearance
+            lanes = clean_route(prior, ar.first, clr, dims, segments=not args.points_only)
+            ring_builder = lambda xy, hd: clean_route(prior, ar.ring(xy, hd), clr, dims, segments=not args.points_only)
             exit_lap = ar.exit_lap
             exit_turn = ar.turnaround
         else:
@@ -660,6 +668,13 @@ def main():
     ap.add_argument('--classify-range', type=float, default=2.2)
     ap.add_argument('--confusion', type=float, default=0.15)
     ap.add_argument('--reverse', action='store_true')
+    ap.add_argument('--map-course-file', default='',
+                    help='known map from this course file, driving on --course-file (pieces moved)')
+    ap.add_argument('--loop-pattern', default='ring', help='laps on the search loop: ring, or ring,figure8')
+    ap.add_argument('--search-loop', action='store_true',
+                    help='laps of the course file search_loop instead of ring/figure-8 (3 Dec: fewer cards found)')
+    ap.add_argument('--no-search-loop', action='store_true', help='(default now; kept for old command lines)')
+    ap.add_argument('--points-only', action='store_true', help='route legs not checked against the map (before 3 Dec)')
     ap.add_argument('--car-model', default='',
                     help='JSON from tools/manual_drive_report.py --json: measured speed, turn radii, lag, reverse')
     ap.add_argument('--boards', type=int, default=12, help='cards on the course (the challenge has 12)')
@@ -714,6 +729,10 @@ def main():
             args.car_model, args.turn_radius, args.car.get('turn_radius_left'), args.car.get('turn_radius_right'),
             args.speed, args.car.get('lag_on'), args.reverse))
     args.course_data = None
+    args.map_course = None
+    if args.map_course_file:
+        from sar_mission.core.course import load_course as _lc
+        args.map_course = _lc(args.map_course_file)
     args.colours = ['red', 'blue', 'green', 'yellow']
     if args.course_file:
         from sar_mission.core.course import corner_for, gate_colours, load_course

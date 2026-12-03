@@ -41,7 +41,10 @@ def push_clear(prior, pt, clearance, arena_size, max_move=1.5, step=0.15, margin
     return best
 
 
-def clean_route(prior, route, clearance, arena_size, min_spacing=0.6):
+def clean_route(prior, route, clearance, arena_size, min_spacing=0.6, segments=True):
+    """Route points pushed clear of mapped obstacles (or dropped). segments=True: also the straight
+    legs between them. Before 3 Dec only the points were checked, and on the squash court five legs
+    of the first lap ran through or within 0.1 m of a cone or box (the driver then had to dodge)."""
     out = []
     for p in route:
         q = push_clear(prior, p, clearance, arena_size)
@@ -50,7 +53,58 @@ def clean_route(prior, route, clearance, arena_size, min_spacing=0.6):
         if out and math.hypot(q[0] - out[-1][0], q[1] - out[-1][1]) < min_spacing:
             continue
         out.append(q)
+    if segments and len(out) > 1:
+        fixed = [out[0]]
+        for q in out[1:]:
+            fixed += _fix_leg(prior, fixed[-1], q, clearance, arena_size, 4)
+        out = fixed
     return out
+
+
+def _leg_min(prior, p, q, step=0.05):
+    """Smallest clearance along the straight leg p-q, and where."""
+    n = max(2, int(math.hypot(q[0] - p[0], q[1] - p[1]) / step) + 1)
+    t = np.linspace(0.0, 1.0, n)
+    xs, ys = p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])
+    d = prior.dist_at(xs, ys)
+    i = int(np.argmin(d))
+    return float(d[i]), (float(xs[i]), float(ys[i]))
+
+
+def _side_step(prior, m, p, q, clearance, arena_size, max_off=1.5, step=0.05, margin=0.8):
+    """m moved sideways (square to the leg p-q) by the least amount that gives `clearance`."""
+    sx, sy = arena_dims(arena_size)
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    L = math.hypot(dx, dy)
+    if L < 1e-6:
+        return None
+    nx, ny = -dy / L, dx / L
+    off = step
+    while off <= max_off + 1e-9:
+        best = None
+        for sgn in (1.0, -1.0):
+            x, y = m[0] + sgn * off * nx, m[1] + sgn * off * ny
+            if not (margin < x < sx - margin and margin < y < sy - margin):
+                continue
+            c = float(prior.dist_at(np.array([x]), np.array([y]))[0])
+            if c >= clearance and (best is None or c > best[0]):
+                best = (c, (x, y))
+        if best:
+            return best[1]
+        off += step
+    return None
+
+
+def _fix_leg(prior, p, q, clearance, arena_size, depth):
+    """Points to append after p so that the legs from p to q keep about `clearance` (q last)."""
+    d, m = _leg_min(prior, p, q)
+    if d >= 0.9 * clearance or depth <= 0:
+        return [q]
+    mid = _side_step(prior, m, p, q, clearance, arena_size)
+    if mid is None:
+        return [q]
+    return _fix_leg(prior, p, mid, clearance, arena_size, depth - 1) + \
+        _fix_leg(prior, mid, q, clearance, arena_size, depth - 1)
 
 
 def known_lanes(arena, start, prior, n_lanes=3, clearance=0.8, **kw):

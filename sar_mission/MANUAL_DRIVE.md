@@ -12,7 +12,7 @@ Two runs, both driven by hand with the remote. Nothing plans or drives. **Never 
   These numbers go into `config/car.yaml` and the simulator (`offline_sim.py --car-model`). The run also saves a ZED map in `~/sar_run`.
 - **Run 2 (optional, about 20 min).** An RTAB-Map (SLAM) map made by hand: `mapping.launch.py drive:=false`. Use it as a second reference beside the scan, and as the answer if the TA says the map must come from a SLAM package.
 
-Coordinates are in metres. The origin is the yellow (SW) corner, x runs along the long wall towards blue, and y towards red. Obstacles are where the 2 Dec scan puts them.
+Coordinates are in metres. The origin is the yellow (SW) corner, x runs along the long wall towards blue, and y towards red. Obstacles are where the 3 Dec scan puts them. Pieces move 0.1-0.4 m between placements, so treat them as "about here".
 
 ## Marks to tape (tape measure from the yellow corner)
 
@@ -21,14 +21,14 @@ Coordinates are in metres. The origin is the yellow (SW) corner, x runs along th
 | L | 1.20 | 2.20 | start of the long lane, between the cone nearest yellow and the small box |
 | C4 | 5.72 | 2.60 | card lane, 4 m from the east wall |
 | C1 | 8.72 | 2.60 | card lane, 1 m from the east wall |
-| S | 4.60 | 0.95 | lap, south side, between the box on the south wall and the middle cone (tight: about 0.35 m each side) |
-| E | 8.85 | 3.19 | lap, east side |
-| N | 4.86 | 5.80 | lap, north side |
-| W | 1.00 | 3.19 | lap, west side |
+| S | 4.60 | 0.90 | lap, south side, between the box on the south wall and the middle cone |
+| E | 9.00 | 3.19 | lap, east side |
+| N | 4.86 | 5.85 | lap, north side |
+| W | 1.30 | 3.19 | lap, west side |
 
 Also tape one card to the east (blue/green) wall at y = 2.60, at the usual card height, facing into the court.
 
-The lap is a rounded rectangle through S, E, N and W, about 1.65 m radius at the corners. It runs outside all the obstacles. The planned route itself cuts across some of them (see the note at the end), so don't follow that.
+The lap is a rounded rectangle through S, E, N and W, with corners of 1.75 m radius. It is stored in the course file as `search_loop`. It keeps about 0.3 m from every piece, the most any smooth loop gets on this court with the car's turning circle.
 
 ## Run 1: measurement drive
 
@@ -52,7 +52,7 @@ Hold the steering steady for at least 1.5 s at a time, and stand still for 3 s a
 |---|---|---|
 | 1 | Rest | Car on the yellow start mark facing blue, still for 5 s. |
 | 2 | Straights and reverse | Drive to **L** and face east. Go straight about 4 m, stop, reverse back to **L**, stop. Do this twice at slow speed and twice at normal speed. |
-| 3 | Cone passes | Drive past the middle cone (5.27, 1.47) heading east, from x 4.5 to 6.5: at y 0.97 (south of it), y 1.97 and y 2.47 (north). On the last pass, stop level with it. |
+| 3 | Cone passes | Drive past the middle cone, about (5.69, 1.37), heading east from x 4.9 to 6.9: 0.5 m south of it (y about 0.87, the lap line), 0.5 m north (y about 1.87) and 1 m north (y about 2.37). If the cone sits elsewhere today, keep the same distances from it. On the last pass, stop level with it. |
 | 4 | Card | From **C4** facing the card, creep towards the wall. Stop for 3 s at C4 (4 m), then at about 3 m, 2 m and 1.5 m, and at **C1** (1 m). Reverse out. |
 | 5 | Lap | One slow lap anticlockwise through S, E, N and W, stopping for 3 s on each. |
 | 6 | Circles (optional) | Outside the court on open floor at least 4 × 4 m: two full-lock circles left and two right, slow. |
@@ -66,7 +66,7 @@ ssh nvidia@<car-ip> "cd ~ && tar czf - bags/manual_* sar_run" > ~/Documents/GitH
 cd ~/Documents/GitHub/Robotics && mkdir -p manual_1203 && tar xzf manual_1203.tgz -C manual_1203
 cd mobile_robotics_challenge/sar_mission
 python3 tools/manual_drive_report.py ../../manual_1203/bags/manual_<MMDD_HHMMSS> --start yellow \
-    --marks "0.75,0.75;1.2,2.2;5.72,2.6;8.72,2.6;4.6,0.95;8.85,3.19;4.86,5.8;1.0,3.19" \
+    --marks "0.75,0.75;1.2,2.2;5.72,2.6;8.72,2.6;4.6,0.9;9.0,3.19;4.86,5.85;1.3,3.19" \
     --cards "9.70,2.60" --json car_model.json
 python3 tools/offline_sim.py --course-file config/course_squash.yaml --corner yellow --known-map \
     --cards-on-obstacles --lag --reverse --car-model car_model.json
@@ -113,14 +113,8 @@ What the report prints, and what each part changes:
 
 The report works on this bag too: same command, with the `mapping_run_…` folder. Card reads will be empty, because the detector doesn't run here.
 
-## Note: the planned route cuts across obstacles
+## Note: the car's route on the known map (changed 3 Dec)
 
-The known-map route only checks its waypoints against the map, not the straight lines between them. On the 2 Dec layout, five of the first lap's legs pass through or within 0.1 m of an obstacle:
+Before 3 Dec, the known-map route only checked its waypoints against the map, not the straight legs between them, and five legs of the first lap ran through or within 0.1 m of a cone or box. Now every leg is checked too, and moved clear where it isn't.
 
-- the cone nearest yellow;
-- the middle cone;
-- the box at (7.5, 1.9);
-- the north cone;
-- the low box at (3.0, 4.9).
-
-The car then relies on the driver to dodge them, which matches the bumping and getting stuck near cones. This is next on the code list.
+The car still drives the ring and figure of eight. In the simulator, laps of `search_loop` found fewer cards, because the middle is never seen. Set `use_search_loop: true` in `car.yaml` to try the loop on the car.

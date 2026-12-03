@@ -38,16 +38,29 @@ class MissionManager(Node):
         mode = str(U.param(self, 'route_mode', 'auto'))
         if mode == 'auto':
             mode = 'loops' if max(self.arena.size_x, self.arena.size_y) <= 12.0 else 'lanes'
+        course = U.course_from_params(self)
         if mode == 'loops':
             # the 10 x 7 m arena: laps (ring, then the pattern), see core/waypoints.ArenaRoutes
-            ar = W.ArenaRoutes(self.arena, self.arena.start,
-                               pattern=list(U.param(self, 'lap_pattern', ['ring', 'figure8'])),
-                               inset=float(U.param(self, 'ring_inset', 1.3)),
-                               corner_cut=float(U.param(self, 'ring_corner', 1.9)),
-                               f8_radius=float(U.param(self, 'figure8_radius', 1.9)))
+            loop = course.get('search_loop') if (course and prior is not None and U.param(self, 'use_search_loop', False)) else None
+            if loop:
+                # known course: one smooth loop fitted between the obstacles (course file search_loop);
+                # the ring/figure-8 at fixed insets runs through cones and boxes on the squash court
+                ar = W.ArenaRoutes(self.arena, self.arena.start,
+                                   pattern=list(U.param(self, 'known_lap_pattern', ['ring'])),
+                                   corner_cut=loop['corner_radius'], bounds=loop['bounds'],
+                                   f8_radius=float(U.param(self, 'figure8_radius', 1.9)))
+                self.get_logger().info('search loop from the course file: x %.2f-%.2f, y %.2f-%.2f, corners %.2f m'
+                                       % (loop['bounds'][0], loop['bounds'][2], loop['bounds'][1],
+                                          loop['bounds'][3], loop['corner_radius']))
+            else:
+                ar = W.ArenaRoutes(self.arena, self.arena.start,
+                                   pattern=list(U.param(self, 'lap_pattern', ['ring', 'figure8'])),
+                                   inset=float(U.param(self, 'ring_inset', 1.3)),
+                                   corner_cut=float(U.param(self, 'ring_corner', 1.9)),
+                                   f8_radius=float(U.param(self, 'figure8_radius', 1.9)))
             if prior is not None:
                 from ..core.known_route import clean_route
-                clr = float(U.param(self, 'route_clearance', 0.6))
+                clr = float(U.param(self, 'loop_clearance' if loop else 'route_clearance', 0.25 if loop else 0.6))
                 dims = (self.arena.size_x, self.arena.size_y)
                 lanes = clean_route(prior, ar.first, clr, dims)
                 ring = lambda xy, hd: clean_route(prior, ar.ring(xy, hd), clr, dims)
@@ -67,7 +80,6 @@ class MissionManager(Node):
         else:
             lanes = W.lanes(self.arena, self.arena.start, n_lanes=n_lanes, overrun=overrun, axis=axis)
             ring = lambda xy, hd: W.ring(self.arena, xy, hd, inset=inset, mid_pull=pull)
-        course = U.course_from_params(self)
         colours = list(U.param(self, 'gate_colours', ['yellow', 'blue', 'green', 'red']))
         if course and course.get('corner_colours'):
             from ..core.course import gate_colours

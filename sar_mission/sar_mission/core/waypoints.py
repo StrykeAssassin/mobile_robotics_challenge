@@ -68,7 +68,7 @@ def lanes(arena, start_pose, n_lanes=3, overrun=1.0, axis='auto', point_spacing=
 
 
 def ring(arena, entry_xy, entry_heading=None, inset=3.0, mid_pull=0.0, point_spacing=2.5,
-         corner_cut=1.2, inset_y=None):
+         corner_cut=1.2, inset_y=None, bounds=None):
     """A loop `inset` metres inside the arena boundary.
 
     Starts at the ring point nearest entry_xy and goes the way that needs the smaller turn from
@@ -186,10 +186,11 @@ class ArenaRoutes(object):
     ring(entry_xy, heading): the next lap, cycling through `pattern` ('ring', 'figure8')."""
 
     def __init__(self, arena, start, pattern=('ring', 'figure8'), inset=1.5, inset_y=None,
-                 corner_cut=2.0, f8_radius=2.0, point_spacing=0.8):
+                 corner_cut=2.0, f8_radius=2.0, point_spacing=0.8, bounds=None):
         self.arena = arena
         self.pattern = list(pattern) or ['ring']
-        self.kw = dict(inset=inset, inset_y=inset_y, corner_cut=corner_cut, point_spacing=point_spacing)
+        self.kw = dict(inset=inset, inset_y=inset_y, corner_cut=corner_cut, point_spacing=point_spacing,
+                       bounds=bounds)
         self.f8_radius = f8_radius
         self.point_spacing = point_spacing
         self.laps = 0
@@ -221,6 +222,8 @@ class ArenaRoutes(object):
         iy = self.kw['inset'] if self.kw.get('inset_y') is None else self.kw['inset_y']
         yl, yh = iy, self.arena.size_y - iy
         xl, xh = self.kw['inset'], self.arena.size_x - self.kw['inset']
+        if self.kw.get('bounds'):
+            xl, yl, xh, yh = self.kw['bounds']
         R = (yh - yl) / 2.0
         if R < 1.5:
             return None

@@ -1,14 +1,15 @@
-# The squash court, from the Modelar scan "2 Dec Scan" (tools/scan_to_course.py), arena frame.
-# Replaces "Scan 1" (1 Dec): that phone drifted (south wall doubled 0.24 m apart, 9.62 m long);
-# this one has single, 5 cm-thick walls and measures 9.70 x 6.36 m. Pieces moved 0.06-0.27 m and three
-# boxes were turned between the two scans: the course is rebuilt, re-scan when it changes.
+# The squash court, from the Modelar scan "3 Dec Scan" (tools/scan_to_course.py), arena frame.
+# Replaces "2 Dec Scan": the middle cone moved 0.42 m east, the item at (2.1, 2.8) now scans as a cone
+# (was a squat box), the low NW box turned 54 deg, the long box moved 0.1 m; the rest within 0.1 m.
+# The 3 Dec scan measures 9.68 x 6.35 m (2 Dec: 9.70 x 6.36), walls single and sharp. The course is
+# rebuilt: re-scan when it changes (python3 tools/scan_to_course.py "3 Dec Scan.ply" --out ...).
 # Loaded by default (car.launch.py course_file:=squash): zone colours, start marks, exits. For
 # known-map mode add prior_map:=course (the map is built from the obstacles below; KNOWN_MAP.md).
 # Arena frame: origin = the corner called SW, x along the LONG wall towards SE, y towards NW, metres.
 # CHECK ON THE DAY (5 s): stand with your back to the glass wall, facing the front wall (red tin line):
 #   yellow = back right, red = back left, green = front left, blue = front right.
-# If it is the mirror image, re-run: python3 tools/scan_to_course.py "2 Dec Scan.ply" --mirror --sw-colour red
-arena_size: [9.72, 6.38]          # TA. The 2 Dec scan measures 9.70 x 6.36 wall to wall
+# If it is the mirror image, re-run: python3 tools/scan_to_course.py "3 Dec Scan.ply" --mirror --sw-colour red
+arena_size: [9.72, 6.38]          # TA. The 3 Dec scan measures 9.68 x 6.35 wall to wall
 corners_photo: ""
 corner_colours: {SW: yellow, SE: blue, NE: green, NW: red}   # so start_corner:=yellow works
 start_positions:                  # car centre on each start mark, facing along the long wall into the court
@@ -21,22 +22,28 @@ exits:                            # zone centres with their tape colour (corner 
   - {colour: blue,   x: 8.97, y: 0.75, size_x: 1.5, size_y: 1.5}
   - {colour: green,  x: 8.97, y: 5.63, size_x: 1.5, size_y: 1.5}
   - {colour: red,    x: 0.75, y: 5.63, size_x: 1.5, size_y: 1.5}
-# Fixed obstacles from the 2 Dec scan (cards are not in it). yaw in degrees. Left out: an 18 x 9 cm,
-# 11 cm tall object inside the green zone at (8.80, 5.84), most likely something left behind:
-# check it is gone on the day (green is an exit).
+# Fixed obstacles from the 3 Dec scan (cards are not in it), 10 pieces. yaw in degrees. Left out: a
+# 20 x 13 cm, 8 cm "object" in the blue zone at (8.42, 0.56): it is the floor (checked on the court).
 obstacles:
-  - {type: box,  x: 4.01, y: 0.39, yaw: -6,  sx: 0.70, sy: 0.34, h: 0.48}   # against the south side wall
-  - {type: cone, x: 2.84, y: 1.45, sx: 0.35, sy: 0.35, h: 0.58}
-  - {type: cone, x: 5.27, y: 1.47, sx: 0.35, sy: 0.35, h: 0.55}
-  - {type: box,  x: 7.51, y: 1.86, yaw: 69,  sx: 0.64, sy: 0.45, h: 0.61}
-  - {type: box,  x: 2.11, y: 2.85, yaw: 83,  sx: 0.47, sy: 0.45, h: 0.34}
-  - {type: box,  x: 5.13, y: 3.17, yaw: 27,  sx: 1.25, sy: 0.37, h: 0.54}   # long box, middle
-  - {type: cone, x: 7.71, y: 3.86, sx: 0.35, sy: 0.35, h: 0.57}
-  - {type: box,  x: 2.95, y: 4.92, yaw: 10,  sx: 0.65, sy: 0.36, h: 0.21}   # low (21 cm)
-  - {type: cone, x: 5.73, y: 5.15, sx: 0.35, sy: 0.35, h: 0.58}
-  - {type: box,  x: 7.72, y: 5.16, yaw: -54, sx: 0.32, sy: 0.27, h: 0.31}
+  - {type: box,  x: 4.04, y: 0.38, yaw: -10, sx: 0.61, sy: 0.35, h: 0.50}   # against the south side wall
+  - {type: cone, x: 2.87, y: 1.45, sx: 0.35, sy: 0.35, h: 0.55}
+  - {type: cone, x: 5.69, y: 1.37, sx: 0.35, sy: 0.35, h: 0.55}             # middle cone (2 Dec: 5.27, 1.47)
+  - {type: box,  x: 7.54, y: 1.79, yaw: 54,  sx: 0.61, sy: 0.43, h: 0.60}
+  - {type: cone, x: 2.14, y: 2.79, sx: 0.35, sy: 0.35, h: 0.44}             # 2 Dec: a squat box here
+  - {type: box,  x: 5.19, y: 3.10, yaw: 26,  sx: 1.25, sy: 0.36, h: 0.54}   # long box, middle
+  - {type: cone, x: 7.77, y: 3.86, sx: 0.35, sy: 0.35, h: 0.56}
+  - {type: box,  x: 2.97, y: 5.03, yaw: -44, sx: 0.63, sy: 0.44, h: 0.18}   # low (18 cm)
+  - {type: box,  x: 7.73, y: 5.13, yaw: -86, sx: 0.40, sy: 0.36, h: 0.29}
+  - {type: cone, x: 5.80, y: 5.20, sx: 0.35, sy: 0.35, h: 0.56}
+# Search loop: a rounded rectangle fitted between the obstacles (corners at least the turn radius).
+# The manual drive's lap (MANUAL_DRIVE.md). The car uses it only with use_search_loop: true: in the
+# sim it found fewer cards than the ring + figure-8 (now with every leg checked against the map). Clearance from its centre line to the nearest piece: 0.30 m on this scan, 0.35 m on
+# the 2 Dec layout, 0.20 m on 1 Dec (pieces move 0.1-0.4 m between placements). No smooth loop gets
+# more on this court with a 1.65 m turn radius. Re-fit after a re-scan (KNOWN_MAP.md).
+search_loop: {x0: 1.30, y0: 0.90, x1: 9.00, y1: 5.85, corner_radius: 1.75}
 check_points:                     # tape these on the day to see how far the rebuild moved things
-  - {name: "long box centre", x: 5.13, y: 3.17}
-  - {name: "cone nearest SW (yellow)", x: 2.84, y: 1.45}
-  - {name: "cone nearest NE (green)", x: 7.71, y: 3.86}
-  - {name: "box against the south wall", x: 4.01, y: 0.39}
+  - {name: "long box centre", x: 5.19, y: 3.10}
+  - {name: "cone nearest SW (yellow)", x: 2.87, y: 1.45}
+  - {name: "cone nearest NE (green)", x: 7.77, y: 3.86}
+  - {name: "middle cone", x: 5.69, y: 1.37}
+  - {name: "box against the south wall", x: 4.04, y: 0.38}

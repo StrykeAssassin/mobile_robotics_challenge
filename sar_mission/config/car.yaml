@@ -51,8 +51,10 @@
     # ---- known-map mode (set on the launch line: prior_map:=... course_file:=...) ----
     prior_map: ""               # saved course map .yaml (ZED save_map, ply_to_map or compare_maps --merged)
     course_file: ""             # set by car.launch.py (default config/course_squash.yaml: zone colours, start
-                                # marks, exits, the 10 fixed pieces from the 1 Dec scan). prior_map:=course
+                                # marks, exits, the 10 fixed pieces from the 3 Dec scan). prior_map:=course
                                 # builds the known map from those pieces
+    prior_inflate: 0.0          # m added to every mapped piece. Sim 3 Dec, pieces moved ~0.2 m since the
+                                # scan: 0.4 cut bumps 6 -> 0.5; moved ~0.4 m: trapped the car in 2 of 8 runs
 
 depth_scan:
   ros__parameters:
@@ -133,7 +135,9 @@ map_diff:
 mission_manager:
   ros__parameters:
     exit_rule: "stars"          # "stars": nearest exit matching a star on a SAFE card; "sign": old rule
-    route_clearance: 0.8        # known-map mode: route points kept this far from mapped obstacles
+    route_clearance: 0.8        # known-map mode: route points AND the legs between them kept this far
+                                # from mapped pieces (legs checked since 3 Dec: they ran through cones)
+    use_search_loop: false      # true = laps of the course file search_loop instead (sim 3 Dec: fewer cards)
     max_gap_viewpoints: 6
     route_mode: "auto"          # auto: laps in the small arena ("loops"), lanes + ring in a big one
     lap_pattern: ["ring", "figure8"]   # laps after the first ring: they alternate the viewing directions
