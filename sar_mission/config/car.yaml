@@ -31,14 +31,16 @@
     slow_linear: 0.3               # 0.1 < x <= 0.6 = slow (W3 manual); the car does ~0.45 m/s on it
     reverse_allowed: true          # 1 Dec: fixed (car_control sent 95-97, Arduino reverses at <= 93; Arduino
                                    # skipped the double tap after a 104 forward). See car_side/README.md
-    reverse_time_max: 1.2          # stuck again within reverse_reset m of the last reverse: each reverse
-    reverse_grow: 0.3              # lasts reverse_time + reverse_grow * (n - 1) s, up to reverse_time_max
-                                   # (3 Dec: reverse too strong, most collisions on reverse; were 2.0 / 0.5)
+    reverse_time_max: 1.0          # stuck again within reverse_reset m of the last reverse: each reverse
+    reverse_grow: 0.1              # lasts reverse_time + reverse_grow * (n - 1) s, up to reverse_time_max
+                                   # Manual drive 3 Dec 16:07 (11 reverses): the car starts backing 0.55 s
+                                   # after the command; 0.8-1.1 s commands moved it 0.15-0.44 m, 1.5-2.6 s
+                                   # commands 0.4-1.0 m at up to 0.84 m/s (the "too strong" reverses)
     reverse_linear: -0.2           # car_control: -0.2 -> throttle 90, -0.3 -> 89 (stronger). Was -0.3
     rear_need: 0.35                # m clear behind (remembered scans + mapped pieces) before reversing
     rear_check: 0.4                # m looked ahead while reversing (sim 3 Dec: 0.6/0.8 made it grind forwards)
     reverse_reset: 1.0             # (sim, lag: 63 -> 82 points, 3 -> 6 of 12 exits, bumps 8.5 -> 7.6)
-    reverse_time: 0.4              # s per reverse when boxed in (3 Dec: 0.6 still too far; it rolls on after)
+    reverse_time: 0.8              # s per reverse: ~0.2-0.4 m. Under ~0.6 s it may not move at all (0.55 s lag)
     reverse_patience: 2.0          # s a reverse may show no motion before it's given up. The car needs ~1 s
                                    # to respond (30 Nov bags); set to the measured reverse delay + 0.5 s
                                    # (tools/response_test.py reverse)
