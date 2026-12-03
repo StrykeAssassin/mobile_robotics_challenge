@@ -45,6 +45,8 @@ def main():
     ap.add_argument('--every', type=int, default=30, help='use every Nth frame')
     ap.add_argument('--cards', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'cards'))
     ap.add_argument('--save-misses', default='')
+    ap.add_argument('--width', type=int, default=0,
+                    help='resize each frame to this width first (640 = what the car sees at ZED scale 2)')
     a = ap.parse_args()
     rec = CardRecognizer(a.cards)
     tot = [0, 0, 0]
@@ -67,6 +69,9 @@ def main():
                 continue
             if frame.shape[1] > 2.5 * frame.shape[0]:            # side-by-side stereo: left camera
                 frame = frame[:, :frame.shape[1] // 2]
+            if a.width and frame.shape[1] != a.width:
+                frame = cv2.resize(frame, (a.width, int(round(frame.shape[0] * a.width / float(frame.shape[1])))),
+                                   interpolation=cv2.INTER_AREA)
             t = time.time()
             res = [r for r in rec.find_all(frame) if not r.back]
             times.append(time.time() - t)

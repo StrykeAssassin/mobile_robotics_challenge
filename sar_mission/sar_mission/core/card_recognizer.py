@@ -644,21 +644,24 @@ def _card_shaped(q):
     return wid > 2 and 1.1 <= hgt / wid <= 4.5
 
 
-# Star hue angles in the Lab a-b plane (degrees), after white-balancing on the paper. Green is set
-# between the phone photos (140) and real ZED frames (160-173), where colours come out paler.
+# Star hue angles in the Lab a-b plane (degrees), after white-balancing on the paper. Green: ZED frames
+# on the squash court (3 Dec capture) sit at 170-197 deg, beyond the old 158 + 32 limit; 168 covers them and the phone photos (140).
 # Skin (the raised fist) also sits near red; it is kept out because its blob reaches the left side of
 # the star box (the arm comes in from the figure), while the star sits in the corner.
-STAR_ANGLES = {'red': 20.0, 'yellow': 106.0, 'green': 158.0, 'blue': -80.0}   # office 27 Nov + squash court 1 Dec
+STAR_ANGLES = {'red': 20.0, 'yellow': 106.0, 'green': 168.0, 'blue': -80.0}   # office 27 Nov + squash court 1-3 Dec
 STAR_BOX = (0.0, 0.36, 0.55, 1.0)          # y0, y1, x0, x1 as fractions of the card
 
 
-def star_from_card(cv2, card, min_fraction=0.015, min_chroma=18.0, max_angle=32.0):
+def star_from_card(cv2, card, min_fraction=0.015, min_chroma=15.0, max_angle=32.0):
     """card: straightened BGR card (any size, upright; best warped from a slightly enlarged outline, so
     a star on the very corner is inside). Returns (colour or 'none', info dict).
 
     The star box is mostly paper, so it is white-balanced on its own median colour (lighting colour
     and shading don't matter). The star is the biggest blob of coloured pixels that doesn't reach the
-    left side of the box (that would be the figure's arm)."""
+    left side of the box (that would be the figure's arm).
+
+    3 Dec, 640 x 360 frames (what the car sees), green star on the court: read on 96% of frames with the
+    card 50-70 px high (~1.6-2.2 m), was 69%; no-star, red and blue videos unchanged, 0 wrong colours."""
     h, w = card.shape[:2]
     y0, y1, x0, x1 = STAR_BOX
     box = card[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)].astype(np.float32)
