@@ -76,7 +76,7 @@ def start_pose_from_corner(corner, arena_size=20.0, inset=1.5, heading='edge'):
     heading='cw' / 'ccw': along the wall beside the start zone, going round the court clockwise /
                     anticlockwise (cw: SW faces +y, SE faces -x, NE faces -y, NW faces +x). The
                     mapper's loop goes clockwise so that every corner is a right turn (manual drive
-                    4 Dec: right lock 1.4 m, left lock about 4 m).
+                    3 Dec: right lock 1.4 m, left lock about 4 m; 4 Dec: 0.91 / 1.08 m).
     A number is taken as a yaw in degrees.
     """
     corner = corner.upper()

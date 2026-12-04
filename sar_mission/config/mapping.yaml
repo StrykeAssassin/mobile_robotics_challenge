@@ -15,7 +15,7 @@ auto_mapper:
     cmd_topic: "/cmd_vel"
     phases: ["ring", "ring", "frontiers"]   # small court: no lanes (their U-turns hit the walls); no
                                 # ring_rev: the other way round every corner is a (wide) left turn
-    ring_direction: "cw"        # clockwise: every corner is a right turn (right lock 1.4 m, left ~4 m).
+    ring_direction: "cw"        # clockwise: every corner is a right turn (the tighter side: 0.91 m vs 1.08 m, 4 Dec).
                                 # Start the car facing along the wall going clockwise (start_heading:=cw)
     ring_inset: 1.5             # loop 1.5 m from the walls (as the mission's ring)
     n_lanes: 0                  # 0 = auto: 3 lanes if the U-turn fits (turn radius <= ~1.5 m), else 2

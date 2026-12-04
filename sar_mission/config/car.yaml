@@ -24,9 +24,9 @@
     camera_roll_deg: -0.4       # POSITIVE = right side DOWN
     # ---- the car: the ONE place for these (local_driver in the mission, auto_mapper when mapping) ----
     steering_mode: "three_value"   # MEASURE: "proportional" if the servo turns in proportion to angular.z
-    turn_radius: 2.0               # full-lock turn radius. Manual drive 3 Dec 16:13/16:18: right 1.4 m,
-                                   # left 3.8-4.1 m; 2.0 used for both (left turns are kept out of the
-                                   # mapping loop: it goes clockwise, so its corners are right turns)
+    turn_radius: 1.3               # full-lock turn radius. Manual drive 4 Dec 12:06 (steering as it is now):
+                                   # left 1.08 m, right 0.91 m; 1.3 for both = 20% margin on the wider side.
+                                   # (3 Dec: right 1.4 m, left ~4 m, before the steering was sorted out)
     turn_radius_left: 0.0          # MEASURE if left/right differ (0 = use turn_radius)
     turn_radius_right: 0.0
     lock_angular: 0.15             # inside the manual's left/right bands (+-0.2 is NOT left)
