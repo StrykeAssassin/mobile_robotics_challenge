@@ -8,3 +8,7 @@
   ros__parameters:
     general:
       pub_downscale_factor: 2.0
+    # 4 Dec: the wrapper's common.yaml turns on the ZED's own object detection (people). Nothing of ours
+    # reads /zed/zed_node/obj_det, and it costs GPU/CPU the depth scan needs (2 Dec: 4.6 scans/s, not 10).
+    object_detection:
+      od_enabled: false
