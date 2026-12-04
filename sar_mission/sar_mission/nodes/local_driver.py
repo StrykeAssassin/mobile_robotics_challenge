@@ -42,6 +42,7 @@ class LocalDriver(Node):
             stop_dist=float(U.param(self, 'stop_dist', 0.45)),
             min_need=float(U.param(self, 'min_need', 1.2)),
             reverse_allowed=bool(U.param(self, 'reverse_allowed', False)),
+            reverse_after=float(U.param(self, 'reverse_after', 0.0)),
             reverse_time=float(U.param(self, 'reverse_time', 1.5)),
             reverse_patience=float(U.param(self, 'reverse_patience', 1.0)),
             escape_clearance=float(U.param(self, 'escape_clearance', 0.2)),
@@ -70,6 +71,15 @@ class LocalDriver(Node):
                 fence = list(fence) + [arena.to_odom(x, y) for x, y in piece_outline_points(course)]
                 self.get_logger().info('fence: walls + %d mapped pieces' % len(course['obstacles']))
         self.logic = DriverLogic(dp, fence=fence)
+        # pieces not in the fence (pieces_in_fence: false): still use them for the check BEHIND the car,
+        # which the camera can't see (4 Dec: reverses bumped into pieces)
+        if str(U.param(self, 'prior_map', '') or '') == 'course' and not bool(U.param(self, 'pieces_in_fence', True)):
+            course = U.course_from_params(self)
+            if course and course['obstacles']:
+                import numpy as np
+                from ..core.course import piece_outline_points
+                self.logic.rear_extra = np.array([arena.to_odom(x, y) for x, y in piece_outline_points(course)])
+                self.get_logger().info('rear check: walls + %d mapped pieces' % len(course['obstacles']))
         self.exit_open = False
         self.shaper = SteeringShaper(mode, lock_angular=float(U.param(self, 'lock_angular', 0.15)),
                                      max_angular=float(U.param(self, 'max_angular', 0.19)))

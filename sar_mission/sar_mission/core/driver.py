@@ -57,6 +57,8 @@ class DriverParams(object):
         self.front_half_angle = math.radians(25.0)
         self.percentile = 10.0
         self.reverse_allowed = False
+        self.reverse_after = 0.0          # s blocked before a reverse (0 = at once). 4 Dec court: reversing at
+                                          # every block meant constant back-and-forth and bumps
         self.reverse_time = 1.5
         self.reverse_time_max = 2.0       # boxed in again and again at the same spot: each reverse
         self.reverse_grow = 0.5           # lasts reverse_time + reverse_grow * (n - 1), up to the max
@@ -144,8 +146,10 @@ class DriverLogic(object):
         while self.memory and now - self.memory[0][0] > self.p.memory_time:
             self.memory.popleft()
 
-    def _obstacles_robot_frame(self, pose):
+    def _obstacles_robot_frame(self, pose, rear=False):
         chunks = [m[1] for m in self.memory]
+        if rear and getattr(self, 'rear_extra', None) is not None:
+            chunks.append(self.rear_extra)       # mapped pieces: only for checks behind the car
         if self.fence is not None:
             d = np.hypot(self.fence[:, 0] - pose.x, self.fence[:, 1] - pose.y)
             chunks.append(self.fence[d < self.p.horizon + 1.0])
@@ -218,8 +222,8 @@ class DriverLogic(object):
     def rear_free(self, pose, u, horizon=1.0, clearance=0.25):
         """How far the car can REVERSE with steer u before its rear comes within `clearance` of an
         obstacle point it remembers (the camera faces forward: behind the car there are only the
-        remembered scans and the fence)."""
-        obs = self._obstacles_robot_frame(pose)
+        remembered scans, the fence and, if set, rear_extra: the mapped pieces)."""
+        obs = self._obstacles_robot_frame(pose, rear=True)
         if len(obs) == 0:
             return horizon
         worst = horizon
@@ -323,7 +327,8 @@ class DriverLogic(object):
                         self.last_choice = choice
                         return self._stuck_check(now, DriverOutput(choice, 1, 'escaping', front, tight),
                                                  speed_est)
-                can_reverse = p.reverse_allowed and now >= getattr(self, 'no_reverse_until', -1e9)
+                can_reverse = p.reverse_allowed and now >= getattr(self, 'no_reverse_until', -1e9) and \
+                    now - self.blocked_since >= p.reverse_after
                 rev = None
                 if can_reverse:
                     want = choice if choice != 0 else (1.0 if u_des >= 0 else -1.0)
