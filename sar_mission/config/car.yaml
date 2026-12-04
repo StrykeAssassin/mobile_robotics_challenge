@@ -83,6 +83,8 @@ depth_scan:
 path_planner:
   ros__parameters:
     inflation: 0.25             # car half-width 0.15 (measured 4 Dec: 30.5 x 38.5 cm) + 0.10 margin
+    prior_cone_inflate: 0.2     # cones 0.2 m wider on the planner's map only (+0.1 m all round): 4 Dec the
+                                # car got stuck against the middle cone. The localizer keeps their real size.
     replan_period: 1.0
     sensor_offset: 0.2          # fallback if TF odom -> scan frame is missing
 

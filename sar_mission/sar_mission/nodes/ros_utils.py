@@ -71,7 +71,8 @@ def prior_from_params(node, arena):
             node.get_logger().error('prior_map:=course but the course file has no obstacles -> running WITHOUT the map')
             return None
         pm = course_prior(course, res=float(param(node, 'prior_resolution', 0.05)),
-                          inflate=float(param(node, 'prior_inflate', 0.0)))
+                          inflate=float(param(node, 'prior_inflate', 0.0)),
+                          cone_inflate=float(param(node, 'prior_cone_inflate', 0.0)))
         node.get_logger().info('prior map from the course file: %d obstacles, %d obstacle cells'
                                % (len(course['obstacles']), int(pm.occ.sum())))
         return pm

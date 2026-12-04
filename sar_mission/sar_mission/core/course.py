@@ -71,7 +71,7 @@ def gate_colours(course, default=('red', 'blue', 'green', 'yellow')):
     return list(default)
 
 
-def course_prior(course, res=0.05, inflate=0.0):
+def course_prior(course, res=0.05, inflate=0.0, cone_inflate=0.0):
     """PriorMap (arena frame) of the course file's fixed obstacles plus the walls. inflate (m) makes
     every piece that much bigger (pieces move 0.1-0.4 m between placements; sim 3 Dec: 0.4 cut bumps
     when they had moved ~0.2 m, but trapped the car twice in 8 runs when they had moved more)."""
@@ -79,6 +79,9 @@ def course_prior(course, res=0.05, inflate=0.0):
     obs = course['obstacles']
     if inflate > 0:
         obs = [dict(o, sx=o['sx'] + inflate, sy=o['sy'] + inflate) for o in obs]
+    if cone_inflate > 0:                 # cones only (4 Dec: the car got stuck against the middle cone)
+        obs = [dict(o, sx=o['sx'] + cone_inflate, sy=o['sy'] + cone_inflate) if o.get('type') == 'cone' else o
+               for o in obs]
     pm = PriorMap.from_layout({'arena': course['arena_size'], 'obstacles': obs,
                                'seed': 'course file'}, res=res, walls=True)
     pm.meta = {'frame': 'arena', 'source': 'course file obstacles (%d)' % len(course['obstacles'])}
