@@ -108,6 +108,7 @@ local_driver:
 
 localizer:
   ros__parameters:
+    init_xy_std: 0.10           # start-mark placement uncertainty (m, 1 sigma). 4 Dec: 0.15 -> 0.10
     raw_odom_topic: "/zed/zed_node/odom"
     raw_odom_frame: "odom"
     map_frame: "sar_map"

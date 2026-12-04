@@ -41,7 +41,7 @@ def relative(a, b):
 class LocalizerParams(object):
     def __init__(self, **kw):
         self.n_particles = 300
-        self.init_xy_std = 0.15
+        self.init_xy_std = 0.10          # how far off the start mark the car may be placed (1 sigma)
         self.init_yaw_std = math.radians(3.0)
         self.alpha_trans = 0.08          # motion noise: fraction of distance driven
         self.alpha_rot = 0.08            # fraction of the turn

@@ -55,7 +55,7 @@ class Localizer(Node):
         self.corner_scores = []
         course = U.course_from_params(self)
         self.corner_colour = dict((course or {}).get('corner_colours') or {})
-        names = ['n_particles', 'sigma_hit', 'z_hit', 'max_range', 'beam_step', 'temperature',
+        names = ['n_particles', 'init_xy_std', 'sigma_hit', 'z_hit', 'max_range', 'beam_step', 'temperature',
                  'max_step', 'max_spread', 'min_explained', 'jump_threshold', 'jump_speed']
         d = LocalizerParams()
         kw = dict((n, type(getattr(d, n))(U.param(self, n, getattr(d, n)))) for n in names)
