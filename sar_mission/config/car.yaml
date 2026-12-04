@@ -73,7 +73,8 @@ depth_scan:
     min_height: 0.03            # obstacle threshold above the fitted floor, + 1 cm per metre
     min_height_per_m: 0.01
     max_height: 0.8
-    unknown_fraction: 0.4       # >40% missing depth close in front -> treat as blocked
+    unknown_fraction: 1.0       # >X missing depth close in front -> treat as blocked. 4 Dec: 0.4 -> 1.0 (off): on the
+                                # glossy court floor the near floor often has no depth, and the car saw a wall at 1.2 m
     unknown_range: 1.2
     unknown_near_min: 0.4       # the hole check looks at the floor 0.4-1.5 m ahead; keep it above the ZED
                                 # wrapper's depth min_depth (0.3), closer floor never has depth
