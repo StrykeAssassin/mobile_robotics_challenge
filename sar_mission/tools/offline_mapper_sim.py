@@ -51,7 +51,8 @@ def run(seed, args):
                          fence=fence_points(arena, args.fence_margin))
     mp = MapperParams(max_time=args.max_time, turn_radius=args.turn_radius, phases=args.phases.split(','),
                       ring_inset=args.ring_inset, wp_block_time=args.block_time, min_rings=args.min_rings,
-                      ring_direction=args.ring_direction)
+                      ring_direction=args.ring_direction, unstick_after=args.unstick_after,
+                      pause_every=2.5, pause_time=1.0, steer_change_pause=0.5)
     if course is not None and args.course_map:
         mp.prior = course_prior(course)
         if course.get('search_loop'):
@@ -166,6 +167,7 @@ def main():
     ap.add_argument('--phases', default='ring,ring,lanes_x,lanes_y,ring_rev,frontiers')
     ap.add_argument('--ring-inset', type=float, default=2.5)
     ap.add_argument('--block-time', type=float, default=40.0)
+    ap.add_argument('--unstick-after', type=float, default=10.0, help='s stuck before backing out straight (0 = off)')
     ap.add_argument('--ring-direction', default='auto', help='auto, cw or ccw (mapping.yaml: cw)')
     ap.add_argument('--start-heading', default='edge', help='edge, cw, ccw (squash court only)')
     ap.add_argument('--min-rings', type=int, default=99, help='stop after this many laps once coverage is reached')

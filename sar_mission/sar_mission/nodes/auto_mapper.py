@@ -75,6 +75,8 @@ class AutoMapper(Node):
             phases=phases,
             ring_inset=float(U.param(self, 'ring_inset', 2.5)),
             ring_direction=str(U.param(self, 'ring_direction', 'auto')),
+            unstick_after=float(U.param(self, 'unstick_after', 10.0)),
+            unstick_reverse=float(U.param(self, 'unstick_reverse', 1.0)),
             n_lanes=int(U.param(self, 'n_lanes', 0)),
             duty_period=float(U.param(self, 'duty_period', 3.0)),
             duty_on=float(U.param(self, 'duty_on', 1.0)),

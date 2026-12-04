@@ -20,9 +20,11 @@ auto_mapper:
     ring_inset: 1.5             # loop 1.5 m from the walls (as the mission's ring)
     n_lanes: 0                  # 0 = auto: 3 lanes if the U-turn fits (turn radius <= ~1.5 m), else 2
     # --- slowness: "slow" is already the car's lowest throttle, so we stop often instead ---
-    pause_every: 1.5            # m between stop-and-look pauses (smaller = slower, more detail)
-    pause_time: 1.5             # s stopped each time
-    steer_change_pause: 0.8     # s stopped before every steering change (turns start from standstill)
+    pause_every: 2.5            # m between stop-and-look pauses (smaller = slower, more detail). 4 Dec
+    pause_time: 1.0             # s stopped each time      (was 1.5 m / 1.5 s / 0.8 s: in the 4 Dec video
+    steer_change_pause: 0.5     # s stopped before every steering change      it was mostly stopped)
+    unstick_after: 10.0         # s without 0.25 m of progress: reverse STRAIGHT, retry once, skip the point
+    unstick_reverse: 1.0        # s per reverse (3 Dec: under 0.5 s doesn't move the car)
     duty_on: 1.0                # throttle pulsing: 1.0 = off. Try 0.7 only if the car runs smoothly
     duty_turn: 1.0
     duty_period: 3.0

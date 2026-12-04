@@ -40,7 +40,11 @@ obstacles:
 # sim it found fewer cards than the ring + figure-8 (now with every leg checked against the map). Clearance from its centre line to the nearest piece: 0.30 m on this scan, 0.35 m on
 # the 2 Dec layout, 0.20 m on 1 Dec (pieces move 0.1-0.4 m between placements). No smooth loop gets
 # more on this court with a 1.65 m turn radius. Re-fit after a re-scan (KNOWN_MAP.md).
-search_loop: {x0: 1.30, y0: 0.90, x1: 9.00, y1: 5.85, corner_radius: 2.0}   # = turn_radius (4 Dec)
+# 4 Dec: corners 2.0 m (= turn_radius); east side 9.00 -> 9.10 so the NE corner still clears the box
+# there by 0.30 m (0.26 m with the 2 m corner at 9.00). The loop can't be pulled further from the
+# walls: the pieces sit 0.5-1.0 m inside them, so it would run into them. Straight legs are 0.53 m
+# from the N/S walls, 0.62 m from the east wall, 1.30 m from the west (glass) wall.
+search_loop: {x0: 1.30, y0: 0.90, x1: 9.10, y1: 5.85, corner_radius: 2.0}
 check_points:                     # tape these on the day to see how far the rebuild moved things
   - {name: "long box centre", x: 5.19, y: 3.10}
   - {name: "cone nearest SW (yellow)", x: 2.87, y: 1.45}

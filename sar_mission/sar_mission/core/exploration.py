@@ -54,6 +54,14 @@ class MapperParams(object):
                                          # (3 Dec: 99% seen after the first lap, then 2 more phases)
         self.ring_bounds = None          # (x0, y0, x1, y1) arena: the course file's search_loop
         self.ring_corner = 1.2
+        # last-resort back-out (4 Dec video: wedged in the yellow corner for 40 s). If the car has not
+        # got 0.25 m from where it was for this long, reverse with the wheels STRAIGHT (the driver's
+        # own reverse picks an arc and gives up when it thinks something is behind), try once more if
+        # that didn't move it, then skip the point it was heading for. 0 = off.
+        self.unstick_after = 10.0
+        self.unstick_move = 0.25         # m that counts as progress
+        self.unstick_reverse = 1.0       # s per reverse (3 Dec: < 0.5 s doesn't move the car)
+        self.unstick_tries = 2
         self.ring_direction = 'auto'     # 'cw' / 'ccw' forces the way round ('ring'; 'ring_rev' the other
                                          # way); 'auto' = whichever needs the smaller first turn
         self.prior = None                # course map: route points AND legs kept clear of its pieces
@@ -159,6 +167,10 @@ class MapperLogic(object):
         self.status = 'idle'
         self.odometer = 0.0
         self.last_u = 0.0
+        self.anchor = None               # (x, y, t): where the car last made progress
+        self.unstick_until = None
+        self.unstick_n = 0
+        self.unstick_from = None
         if self.p.n_lanes <= 0:
             x0, y0, x1, y1 = arena.search_box
             width = min(x1 - x0, y1 - y0)
@@ -287,6 +299,11 @@ class MapperLogic(object):
                 if self.phase == DONE:
                     return 0.0, 0, 'done'
 
+        # ---- last-resort back-out ----
+        u = self._unstick(now, pose)
+        if u is not None:
+            return u
+
         # ---- plan + drive ----
         remaining = self.route[self.idx:]
         if now - self.last_plan > p.replan_period:
@@ -315,6 +332,56 @@ class MapperLogic(object):
             if (now % p.duty_period) / p.duty_period >= on:
                 speed = 0
         return out.u, min(speed, 1), '%s/%s' % (self.phase, out.status)
+
+    def _unstick(self, now, pose):
+        """(u, speed, status) while backing out of a spot the car has been stuck in, else None."""
+        p = self.p
+        if p.unstick_after <= 0:
+            return None
+        if self.unstick_until is not None:
+            rear_ok = self.driver.rear_free(pose, 0.0, horizon=0.4) >= 0.2
+            if now < self.unstick_until and rear_ok:
+                return 0.0, -1, '%s/backing_out' % self.phase
+            moved = math.hypot(pose.x - self.unstick_from[0], pose.y - self.unstick_from[1])
+            self.unstick_until = None
+            if moved < 0.1 and rear_ok and self.unstick_n < p.unstick_tries:
+                return self._start_unstick(now, pose)
+            self._skip_goal(now, 'stuck %.0f s: backed out %.2f m, skipping this point'
+                            % (p.unstick_after, moved))
+            self.anchor = (pose.x, pose.y, now)
+            self.unstick_n = 0
+            return 0.0, 0, '%s/backed_out' % self.phase
+        if self.anchor is None or math.hypot(pose.x - self.anchor[0], pose.y - self.anchor[1]) > p.unstick_move:
+            self.anchor = (pose.x, pose.y, now)
+            return None
+        if now - self.anchor[2] < p.unstick_after:
+            return None
+        if not getattr(self.driver.p, 'reverse_allowed', False) or \
+                self.driver.rear_free(pose, 0.0, horizon=0.4) < 0.2:
+            self._skip_goal(now, 'stuck %.0f s, no room to back out: skipping this point' % p.unstick_after)
+            self.anchor = (pose.x, pose.y, now)
+            return 0.0, 0, '%s/skipped' % self.phase
+        self.log(now, 'stuck %.0f s: backing out straight' % p.unstick_after)
+        self.unstick_n = 0
+        return self._start_unstick(now, pose)
+
+    def _start_unstick(self, now, pose):
+        self.unstick_n += 1
+        self.unstick_from = (pose.x, pose.y)
+        self.unstick_until = now + self.p.unstick_reverse
+        self.pause_until = None
+        return 0.0, -1, '%s/backing_out' % self.phase
+
+    def _skip_goal(self, now, msg):
+        self.log(now, msg)
+        if self.phase == FRONTIERS:
+            if self.route:
+                self.visited.append(self.route[0])
+            self.route = []
+        elif self.idx < len(self.route):
+            self.idx += 1
+        self.best_d = None
+        self.last_plan = -1e9
 
     def _advance(self, now, pose):
         p = self.p
