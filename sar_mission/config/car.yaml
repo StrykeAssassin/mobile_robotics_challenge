@@ -20,8 +20,8 @@
     floor_from_imu: true        # fixed plane tilted by the ZED IMU's pitch/roll at each frame. 2 Dec: pitch swung
                                 # -7.9..-4.0 deg (braking, reverse jolt); 44% of the driver's obstacle stops had
                                 # the scan's obstacle >0.6 m closer than anything on the map (floor read as obstacle)
-    camera_pitch_deg: -5.6      # tools/imu_tilt.py --write sets these. NEGATIVE = nose UP
-    camera_roll_deg: -0.4       # POSITIVE = right side DOWN
+    camera_pitch_deg: -4.2      # tools/imu_tilt.py --write sets these. NEGATIVE = nose UP
+    camera_roll_deg: 0.0        # POSITIVE = right side DOWN
     # ---- the car: the ONE place for these (local_driver in the mission, auto_mapper when mapping) ----
     steering_mode: "three_value"   # MEASURE: "proportional" if the servo turns in proportion to angular.z
     turn_radius: 1.3               # full-lock turn radius. Manual drive 4 Dec 12:06 (steering as it is now):
