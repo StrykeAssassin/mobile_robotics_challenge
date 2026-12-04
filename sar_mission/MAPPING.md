@@ -53,7 +53,7 @@ Do these with the remote and a tape measure. Put the results in `config/mapping.
 - There's no throttle pulsing, so there aren't dozens of lurchy starts a minute.
 - It uses 3 lanes only if the U-turn fits with margin, otherwise 2 wider lanes.
 
-In simulation the car got random turn radii (−20% to +25% on every turn), a 12% left/right difference, steering lag, speed wobble and start lurches. It still mapped 99% of the arena with zero bumps from all four corners. That held even when its real turn radius (1.95 m) was wider than the one it was told (1.65 m).
+In simulation the car got random turn radii (−20% to +25% on every turn), a 12% left/right difference, steering lag, speed wobble and start lurches. It still mapped 99% of the arena with zero bumps from all four corners. That held even when its real turn radius (1.95 m) was wider than the one it was told (1.65 m). The planner now uses 2.0 m (4 Dec).
 
 **If it's still too lively:** increase `steer_change_pause` and `pause_time`, or reduce `pause_every`. If it hesitates too much in tight spots, lower `radius_spread` to 0.15.
 
@@ -69,7 +69,9 @@ ros2 launch sar_mission mapping.launch.py start_corner:=SW
 
 `mapping.launch.py` starts the ZED, RTAB-Map and `depth_scan`. RTAB-Map gets Tutorial 4's arguments plus two extras: depth is only trusted up to 4 m, and free space is ray-traced. Add `rtabmap_extra:=""` to get exactly the tutorial's settings. After 15 s it starts `auto_mapper`. It also records a small rosbag to `~/bags/mapping_run`.
 
-Put the car on the SW tape mark, squared to the wall, **before** launching. Then switch the remote to autonomous control.
+Put the car on the SW (yellow) tape mark **facing north along the west wall** (towards red), with that wall on the car's left, **before** launching. Then switch the remote to autonomous control.
+
+The loop goes **clockwise**, so every corner is a right turn. The car's right lock turns in about 1.4 m, its left lock in about 4 m (manual drive, 3 Dec), so left corners were where it got stuck. The planner uses 2.0 m for both sides. This start heading is `start_heading:=cw`, the default in `mapping.launch.py`. To start the old way (along the long wall, facing blue), add `start_heading:=edge`.
 
 On the laptop, watch:
 

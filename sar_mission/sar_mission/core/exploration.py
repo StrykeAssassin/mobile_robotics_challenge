@@ -54,6 +54,8 @@ class MapperParams(object):
                                          # (3 Dec: 99% seen after the first lap, then 2 more phases)
         self.ring_bounds = None          # (x0, y0, x1, y1) arena: the course file's search_loop
         self.ring_corner = 1.2
+        self.ring_direction = 'auto'     # 'cw' / 'ccw' forces the way round ('ring'; 'ring_rev' the other
+                                         # way); 'auto' = whichever needs the smaller first turn
         self.prior = None                # course map: route points AND legs kept clear of its pieces
         self.route_clearance = 0.25
         self.max_time = 2700.0
@@ -202,6 +204,10 @@ class MapperLogic(object):
                               point_spacing=1.0)
             else:
                 ring = W.ring(a, (ax, ay), heading, inset=self.p.ring_inset)
+            if self.p.ring_direction in ('cw', 'ccw') and len(ring) > 3:
+                area = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(ring[:-1], ring[1:]))
+                if (area > 0) != (self.p.ring_direction == 'ccw'):     # area > 0: anticlockwise
+                    ring = ring[::-1] if ring[0] == ring[-1] else [ring[0]] + ring[1:][::-1]
             if self.phase == RING_REV:
                 ring = [ring[0]] + ring[1:][::-1]
             pts = ring

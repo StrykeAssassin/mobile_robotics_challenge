@@ -14,7 +14,7 @@
     odom_frame: "odom"
     odom_topic: "/odom"
     scan_topic: "/scan"
-    turn_radius: 1.65           # keep equal in local_driver and steering_wrapper
+    turn_radius: 2.0            # keep equal in local_driver and steering_wrapper (car.yaml)
     steering_mode: "three_value"
 
 path_planner:

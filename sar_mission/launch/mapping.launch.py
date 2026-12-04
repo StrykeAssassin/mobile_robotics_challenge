@@ -11,6 +11,9 @@ copy the database straight away, because the next RTAB-Map start deletes it.
 
 Arguments:
   start_corner:=SW|SE|NE|NW   which taped start mark the car starts on (squared to the edge)
+  start_heading:=cw|edge      cw (default): facing along the wall going clockwise round the court
+                              (SW/yellow: facing north, the west wall on the car's LEFT); the loop goes
+                              clockwise so every corner is a right turn. edge: along the long wall
   zed:=true|false             start the ZED wrapper here (zed_camera.launch.py camera_model:=zed2)
   rtabmap:=true|false         start RTAB-Map here with the Tutorial 4 arguments
   rtabmap_viz:=true|false     RTAB-Map's own GUI (heavy on the Jetson; use rviz on the laptop instead)
@@ -46,12 +49,16 @@ def generate_launch_description():
     # car.yaml first (camera, floor, arena, car, depth_scan: one place for them), then mapping.yaml
     params = [os.path.join(share, 'config', 'car.yaml'), os.path.join(share, 'config', 'mapping.yaml')]
     over = params + [{'start_corner': LaunchConfiguration('start_corner'),
+                      'start_heading': LaunchConfiguration('start_heading'),
                       'course_file': os.path.join(share, 'config', 'course_squash.yaml')}]
     # the mapper runs on the localizer's guarded odometry (ZED tracking jumps removed)
     guarded = over + [{'odom_topic': '/sar/odom', 'odom_frame': 'sar_map'}]
     stamp = time.strftime('%m%d_%H%M%S')   # a new bag folder every run: ros2 bag refuses an existing one
     actions = [
         DeclareLaunchArgument('start_corner', default_value='SW'),
+        # cw: the car faces along the wall going clockwise (SW mark: facing north along the west wall),
+        # because the loop goes clockwise (all right turns). edge: the old way (along the long wall)
+        DeclareLaunchArgument('start_heading', default_value='cw'),
         DeclareLaunchArgument('zed', default_value='true'),
         DeclareLaunchArgument('rtabmap', default_value='true'),
         DeclareLaunchArgument('rtabmap_viz', default_value='false'),

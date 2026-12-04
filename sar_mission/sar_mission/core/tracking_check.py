@@ -159,7 +159,12 @@ class OdomGuard(object):
 
 def expected_wall_side(corner, heading='edge'):
     """Which side of the car the long wall should be on at the start, for heading 'edge'
-    (facing along the long wall into the court): SW and NE -> 'right', NW and SE -> 'left'."""
+    (facing along the long wall into the court): SW and NE -> 'right', NW and SE -> 'left'.
+    'cw' (going round clockwise along the wall): the wall is always on the left; 'ccw': on the right."""
+    if str(heading) == 'cw':
+        return 'left'
+    if str(heading) == 'ccw':
+        return 'right'
     if str(heading) != 'edge':
         return None
     return {'SW': 'right', 'NE': 'right', 'NW': 'left', 'SE': 'left'}.get(str(corner).upper())

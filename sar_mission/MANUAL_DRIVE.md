@@ -76,7 +76,7 @@ python3 tools/offline_sim.py --course-file config/course_squash.yaml --corner ye
 What the report prints, and what each part changes:
 
 - **Speed, response and reverse:** the simulator's car model, and the driver's stopping margins.
-- **Turning:** `turn_radius`, `turn_radius_left` and `turn_radius_right` in `config/car.yaml`. The planner currently assumes 1.65 m for both sides.
+- **Turning:** `turn_radius`, `turn_radius_left` and `turn_radius_right` in `config/car.yaml`. Measured 3 Dec: right 1.4 m, left 3.8-4.1 m. The planner now uses 2.0 m for both sides, and the auto-mapper's loop goes clockwise (right turns only).
 - **Pitch:** shows whether the floor-tilt fix (`floor_from_imu`) has enough room for the real swings.
 - **Depth scan:** the share of hits that match nothing on the course map (2 Dec: 44% of obstacle events were phantoms). If phantom hits cluster in one spot, something real is missing from the course file. If they're scattered, it's the floor or noise.
 - **Stops:** how far the localizer is from each taped mark.
@@ -88,7 +88,7 @@ What the report prints, and what each part changes:
 2. Launch (T3). It starts the ZED, RTAB-Map, the depth scan and a bag; nothing drives:
 
    ```bash
-   ros2 launch sar_mission mapping.launch.py start_corner:=SW drive:=false
+   ros2 launch sar_mission mapping.launch.py start_corner:=SW start_heading:=edge drive:=false   # edge: facing blue
    ```
 
 3. Wait 15 s. Then drive **the same blue line**, slowly and without the stops: **twice round the loop**, then the curve up towards the card end. Pause for about 1 s every metre or so.

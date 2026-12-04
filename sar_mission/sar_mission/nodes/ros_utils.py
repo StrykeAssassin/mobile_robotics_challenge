@@ -48,7 +48,9 @@ def arena_from_params(node):
     start = start_pose_from_corner(corner, size, inset, heading)
     course = course_from_params(node)
     if course and corner in course['starts']:
-        start = course['starts'][corner]          # the tape-measured start mark
+        s = course['starts'][corner]              # the tape-measured start mark
+        # its heading is 'edge' (along the long wall); another start_heading keeps the mark's position
+        start = s if heading == 'edge' else type(s)(s.x, s.y, start.yaw)
     if len(box) == 4:
         return ArenaFrame(start, size, search_box=box, zone=zone)
     if smin >= 0 and smax > smin:

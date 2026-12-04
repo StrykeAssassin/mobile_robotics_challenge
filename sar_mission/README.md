@@ -131,7 +131,7 @@ Partial tests:
 The course is fixed and only the cards change, so map it in advance. Follow **MAPPING.md**:
 
 ```bash
-ros2 launch sar_mission mapping.launch.py start_corner:=SW      # ZED + RTAB-Map + depth_scan + auto_mapper
+ros2 launch sar_mission mapping.launch.py start_corner:=SW      # ZED + RTAB-Map + depth_scan + auto_mapper (car facing north, wall on its left)
 python3 tools/offline_mapper_sim.py --seed 3 --plot mapper.png   # try it offline first
 ```
 

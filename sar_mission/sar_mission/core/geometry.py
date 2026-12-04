@@ -73,6 +73,10 @@ def start_pose_from_corner(corner, arena_size=20.0, inset=1.5, heading='edge'):
     heading='edge': along the arena's long side, into the arena
                     (for a square: SW faces +x, SE faces +y, NE faces -x, NW faces -y).
     heading='diagonal': facing the arena centre.
+    heading='cw' / 'ccw': along the wall beside the start zone, going round the court clockwise /
+                    anticlockwise (cw: SW faces +y, SE faces -x, NE faces -y, NW faces +x). The
+                    mapper's loop goes clockwise so that every corner is a right turn (manual drive
+                    4 Dec: right lock 1.4 m, left lock about 4 m).
     A number is taken as a yaw in degrees.
     """
     corner = corner.upper()
@@ -88,6 +92,10 @@ def start_pose_from_corner(corner, arena_size=20.0, inset=1.5, heading='edge'):
             yaw = math.pi / 2 if corner in ('SW', 'SE') else -math.pi / 2
     elif heading == 'diagonal':
         yaw = math.atan2(sy / 2 - pos[1], sx / 2 - pos[0])
+    elif heading in ('cw', 'ccw'):
+        cw = {'SW': math.pi / 2, 'SE': math.pi, 'NE': -math.pi / 2, 'NW': 0.0}
+        ccw = {'SW': 0.0, 'SE': math.pi / 2, 'NE': math.pi, 'NW': -math.pi / 2}
+        yaw = (cw if heading == 'cw' else ccw)[corner]
     else:
         yaw = math.radians(float(heading))
     return Pose2D(pos[0], pos[1], yaw)

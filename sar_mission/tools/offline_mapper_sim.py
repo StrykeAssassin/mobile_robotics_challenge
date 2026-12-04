@@ -38,7 +38,7 @@ def run(seed, args):
         lay = L.generate_challenge(seed=seed, arena=tuple(course['arena_size']), n_boards=12, start_corner=corner,
                                    obstacles=course['obstacles'])
         world = SimWorld(lay, rng)
-        start = start_pose_from_corner(corner, lay['arena'], lay.get('zone', 1.5) / 2.0, 'edge')
+        start = start_pose_from_corner(corner, lay['arena'], lay.get('zone', 1.5) / 2.0, args.start_heading)
         arena = L.arena_frame(lay, start)
     else:
         lay = L.generate(seed=seed)
@@ -50,7 +50,8 @@ def run(seed, args):
     driver = DriverLogic(DriverParams(turn_radius=args.turn_radius, reverse_allowed=args.reverse),
                          fence=fence_points(arena, args.fence_margin))
     mp = MapperParams(max_time=args.max_time, turn_radius=args.turn_radius, phases=args.phases.split(','),
-                      ring_inset=args.ring_inset, wp_block_time=args.block_time, min_rings=args.min_rings)
+                      ring_inset=args.ring_inset, wp_block_time=args.block_time, min_rings=args.min_rings,
+                      ring_direction=args.ring_direction)
     if course is not None and args.course_map:
         mp.prior = course_prior(course)
         if course.get('search_loop'):
@@ -130,14 +131,15 @@ def plot(lay, trail, grid, arena, res, path):
     ax.scatter(axx[m & (Lg < 0)], ayy[m & (Lg < 0)], s=1, c='#cfe8cf')
     ax.scatter(axx[m & (Lg > 0.9)], ayy[m & (Lg > 0.9)], s=2, c='k')
     s_ = lay['arena']
-    ax.add_patch(Rectangle((0, 0), s_, s_, fill=False, lw=2))
+    sx_, sy_ = (s_[0], s_[1]) if isinstance(s_, (list, tuple)) else (s_, s_)   # squash court: [x, y]
+    ax.add_patch(Rectangle((0, 0), sx_, sy_, fill=False, lw=2))
     for o in lay['obstacles']:
         ax.add_patch(Polygon(obstacle_poly(o), fill=False, ec='#8c6d46', lw=1.5))
     if trail:
         tr = np.array(trail)
         ax.plot(tr[:, 0], tr[:, 1], '-', color='#1f77b4', lw=0.8)
-    ax.set_xlim(-0.5, s_ + 0.5)
-    ax.set_ylim(-0.5, s_ + 0.5)
+    ax.set_xlim(-0.5, sx_ + 0.5)
+    ax.set_ylim(-0.5, sy_ + 0.5)
     ax.set_aspect('equal')
     ax.set_title('auto mapper, seed %d: %.0f%% of arena seen, %d m driven, %d s, %d bumps'
                  % (res['seed'], res['coverage'], res['odometer'], res['time'], len(res['bumps'])), fontsize=10)
@@ -164,6 +166,8 @@ def main():
     ap.add_argument('--phases', default='ring,ring,lanes_x,lanes_y,ring_rev,frontiers')
     ap.add_argument('--ring-inset', type=float, default=2.5)
     ap.add_argument('--block-time', type=float, default=40.0)
+    ap.add_argument('--ring-direction', default='auto', help='auto, cw or ccw (mapping.yaml: cw)')
+    ap.add_argument('--start-heading', default='edge', help='edge, cw, ccw (squash court only)')
     ap.add_argument('--min-rings', type=int, default=99, help='stop after this many laps once coverage is reached')
     ap.add_argument('-v', '--verbose', action='store_true')
     args = ap.parse_args()

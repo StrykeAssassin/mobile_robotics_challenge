@@ -13,7 +13,10 @@ auto_mapper:
     clip_to_arena: true         # map only inside the court walls (+ clip_margin): needs the right start_corner
     clip_margin: 0.3
     cmd_topic: "/cmd_vel"
-    phases: ["ring", "ring", "ring_rev", "frontiers"]   # small court: no lanes (their U-turns hit the walls)
+    phases: ["ring", "ring", "frontiers"]   # small court: no lanes (their U-turns hit the walls); no
+                                # ring_rev: the other way round every corner is a (wide) left turn
+    ring_direction: "cw"        # clockwise: every corner is a right turn (right lock 1.4 m, left ~4 m).
+                                # Start the car facing along the wall going clockwise (start_heading:=cw)
     ring_inset: 1.5             # loop 1.5 m from the walls (as the mission's ring)
     n_lanes: 0                  # 0 = auto: 3 lanes if the U-turn fits (turn radius <= ~1.5 m), else 2
     # --- slowness: "slow" is already the car's lowest throttle, so we stop often instead ---
