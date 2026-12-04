@@ -87,6 +87,10 @@ path_planner:
 
 local_driver:
   ros__parameters:
+    pieces_in_fence: false         # 4 Dec court test: with the mapped pieces as hard walls, a 0.5 m localizer
+                                   # error boxed the car in next to the box on the south wall (blocked with
+                                   # 3 m clear ahead, back and forth). The camera still sees the pieces;
+                                   # the planner still routes round them on the map.
     cmd_topic: "/cmd_vel"
     radius_spread: 0.25            # wonky car: arcs must be clear for radii 25% tighter or wider
     steer_hold: 0.5                # s between steering changes
