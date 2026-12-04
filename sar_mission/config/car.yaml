@@ -51,7 +51,7 @@
     # sim with that lag: worse (72 vs 96 points, 2/6 vs 6/6 exits), the car hesitates and boxes itself in.
     stop_dist: 0.45                # hard stop when the raw front sector is this close (m)
     min_free: 0.6                  # every arc blocked closer than this = "blocked" (m)
-    min_need: 1.2                  # never drive unless an arc is clear this far (m)
+    min_need: 0.8                  # never drive unless an arc is clear this far (m). 4 Dec: 1.2 -> 0.8 (small court)
     # ---- topics / frames ----
     odom_frame: "odom"          # known-map mode: car.launch.py switches these to sar_map, /sar/odom
     odom_topic: "/zed/zed_node/odom"
@@ -81,7 +81,7 @@ depth_scan:
 
 path_planner:
   ros__parameters:
-    inflation: 0.3              # car half-width + margin (0.4 in the 20 m arena)
+    inflation: 0.25             # car half-width 0.15 (measured 4 Dec: 30.5 x 38.5 cm) + 0.10 margin
     replan_period: 1.0
     sensor_offset: 0.2          # fallback if TF odom -> scan frame is missing
 
@@ -97,11 +97,11 @@ local_driver:
     # steering_mode, turn_radius*, lock_angular, slow_linear, reverse_allowed, reverse_time,
     # reverse_patience, stop_dist, min_free, min_need: in /** above (shared with the auto mapper)
     allow_fast: false
-    clearance: 0.30
+    clearance: 0.25                # car half-width 0.15 + 0.10 (was 0.30: boxed in by the south-wall box)
     goal_tolerance: 0.2            # the exit zone is only 1.5 m: drive right to its centre
     final_approach: 2.5            # last 2.5 m to a goal (the exit zone): only that much must be clear,
     final_need_cap: 0.8            # and at most 0.8 m: creep on to the end wall, the hard stop ends it
-    escape_clearance: 0.2          # boxed in: arcs this close to things are allowed to get out
+    escape_clearance: 0.18         # boxed in: arcs this close to things are allowed to get out
     lookahead: 1.2
     use_fence: true
     fence_margin: 0.0              # the walls themselves (the camera sees them too)
