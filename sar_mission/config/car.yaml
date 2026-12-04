@@ -83,7 +83,7 @@ depth_scan:
 
 path_planner:
   ros__parameters:
-    inflation: 0.20             # car half-width 0.15 (measured 4 Dec: 30.5 x 38.5 cm) + 0.05 margin (0.25 closed the
+    inflation: 0.15             # = car half-width (measured 4 Dec: 30.5 x 38.5 cm), no margin: the driver keeps 0.25 (0.25 closed the
                                 # gap between the south-wall box and the cone next to it; the driver keeps 0.25)
     prior_cone_inflate: 0.2     # cones 0.2 m wider on the planner's map only (+0.1 m all round): 4 Dec the
                                 # car got stuck against the middle cone. The localizer keeps their real size.
