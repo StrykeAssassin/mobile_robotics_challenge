@@ -122,6 +122,8 @@ localizer:
     start_fit: true             # 6 Dec: while still at the start, place the car where the scans fit the map (within
                                 # 0.45 m of the mark). 4 Dec: the car stood ~0.2 m off the mark every time
     map_correction: true        # false = ZED odometry only (jumps removed) from the fitted start, no scan matching
+    moving_fit_threshold: 0.8   # 6 Dec: scan matching while driving only if the start fit put < 80% of the beams on
+                                # the map; at or above, the ZED odometry (jumps removed) from the fitted start
     raw_odom_topic: "/zed/zed_node/odom"
     raw_odom_frame: "odom"
     map_frame: "sar_map"

@@ -102,6 +102,12 @@ class Localizer(Node):
         self.fit_pose = None
         # map_correction false: drive on the (guarded) ZED odometry from the fitted start, no scan matching
         self.map_correction = bool(U.param(self, 'map_correction', True))
+        # scan matching while driving only when the start fit was poor: at or above this fraction of beams
+        # on the map at the start, the run goes on the (guarded) ZED odometry from the fitted start pose
+        # (0 = always correct while driving, above 1 = never)
+        self.moving_fit_threshold = float(U.param(self, 'moving_fit_threshold', 0.8))
+        self.fit_frac = None
+        self.moving_mode_logged = False
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
         self.tf_pub = tf2_ros.TransformBroadcaster(self)
@@ -177,7 +183,7 @@ class Localizer(Node):
         if self.start_fit and self.raw_zed is not None and math.hypot(self.raw_zed.x, self.raw_zed.y) < 0.05:
             self.fit_start(msg)
             return
-        if not self.map_correction or not self.loc.needs_update(self.raw):
+        if not self.map_correction or not self.correct_while_moving() or not self.loc.needs_update(self.raw):
             return
         self.loc.correct(self.raw, Scan.from_msg(msg), (self.offset[0], self.offset[1]))
 
@@ -194,6 +200,8 @@ class Localizer(Node):
         p, best, nom = fit_start_pose(self.prior, self.fit_buf, self.arena.start, (self.offset[0], self.offset[1]),
                                       xy_range=self.fit_range)
         if p is None or best < self.fit_min or best - nom < self.fit_gain:
+            if self.fit_pose is None:
+                self.fit_frac = nom
             if self.fit_pose is None and self.fit_n == self.fit_scans:
                 self.get_logger().info('START FIT: keeping the mark (%.0f%% of beams on the map there, best nearby %.0f%%)'
                                        % (100 * nom, 100 * best))
@@ -202,12 +210,29 @@ class Localizer(Node):
             abs(p.yaw - self.fit_pose.yaw) > math.radians(2.5)
         self.loc.set_pose(self.raw, p)
         self.fit_pose = p
+        self.fit_frac = best
         if moved:
             s = self.arena.start
             self.get_logger().info('START FIT: the scans put the car at (%.2f, %.2f) %+.0f deg, %.2f m from the mark '
                                    '(%.2f, %.2f): %.0f%% of beams on the map there, %.0f%% at the mark'
                                    % (p.x, p.y, math.degrees(p.yaw), math.hypot(p.x - s.x, p.y - s.y), s.x, s.y,
                                       100 * best, 100 * nom))
+
+    def correct_while_moving(self):
+        """Scan matching once the car drives: only if the start fit explained under moving_fit_threshold
+        of the beams (or there was no start fit)."""
+        on = self.fit_frac is None or self.fit_frac < self.moving_fit_threshold
+        if not self.moving_mode_logged:
+            self.moving_mode_logged = True
+            if on:
+                self.get_logger().info('MAP CORRECTION while driving: ON (start fit %s, threshold %.0f%%)'
+                                       % ('none' if self.fit_frac is None else '%.0f%%' % (100 * self.fit_frac),
+                                          100 * self.moving_fit_threshold))
+            else:
+                self.get_logger().info('MAP CORRECTION while driving: OFF, ZED odometry from the fitted start '
+                                       '(start fit %.0f%% >= %.0f%%)' % (100 * self.fit_frac,
+                                                                         100 * self.moving_fit_threshold))
+        return on
 
     def fit_corner(self):
         """start_corner:=auto: fit the still scans at every corner's start mark; the car is in the corner
@@ -229,6 +254,7 @@ class Localizer(Node):
                                      p.x, p.y, math.degrees(p.yaw), math.hypot(p.x - m.x, p.y - m.y), text))
         self.loc.set_pose(self.raw, p)
         self.fit_pose = p
+        self.fit_frac = best
         if (corner, sure) != self.published:
             self.publish_corner(corner, sure, text)
         if sure:
