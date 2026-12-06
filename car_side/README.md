@@ -44,3 +44,27 @@ steers by the sign of angular.z whatever the direction, which matches.
 
 Note: car_control repeats the last `/cmd_vel` it received. After a hand test with
 `ros2 topic pub`, send `"{}"` to stop the car; Ctrl+C alone does not.
+
+## 3. car_control: stop replaying old commands (6 Dec)
+
+`car_control/car_control_test.cpp` here is the whole file as it should be on the car
+(`car_control_test.cpp.4dec` is the copy taken off the car on 4 Dec, with the section 2 fix in it).
+On 4 Dec, with the driver stopped, the car reversed on its own as soon as O was pressed: in
+autonomous mode car_control re-sent its **last** `/cmd_vel` value forever, because its 0.15 s
+"no message" timeout was reset by every joystick message, and with the remote on it never ran out.
+Changes:
+- `/cmd_vel` has its own timeout (0.5 s, the same as the Arduino's): after it, the car is sent stop
+  (97100) **and** the stored command is cleared, so it can't come back.
+- Pressing O clears the stored autonomous command, so autonomous mode starts from stop.
+- Speeds between 0 and 0.1 now mean stop, and speeds above 1.0 mean the top band. Both used to keep
+  the previous throttle.
+- Joystick mode is unchanged.
+
+Install on the car (T2 stopped):
+
+    cp ~/ros2_ws/src/car_control/src/car_control_test.cpp ~/car_control_test.cpp.before_6dec
+    cp ~/mobile_robotics_challenge/car_side/car_control/car_control_test.cpp ~/ros2_ws/src/car_control/src/
+    cd ~/ros2_ws && colcon build --packages-select car_control
+
+Check: start T1/T2 and the stack with no driver, press O: the car must stay still, and T2 prints
+`No /cmd_vel for 0.50 s: stopping.` once.
