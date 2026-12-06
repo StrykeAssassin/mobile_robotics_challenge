@@ -159,8 +159,8 @@ mission_manager:
     exit_rule: "stars"          # "stars": nearest exit matching a star on a SAFE card; "sign": old rule
     route_clearance: 0.8        # known-map mode: route points AND the legs between them kept this far
                                 # from mapped pieces (legs checked since 3 Dec: they ran through cones)
-    use_search_route: true      # 6 Dec: drive the course file's search_route (coverage path, 72 m) when the
-                                # start corner matches its search_route_start; otherwise the loops below
+    use_search_route: true      # 6 Dec: drive the course file's coverage route for the start corner
+                                # (search_routes, tools/make_search_route.py); no route for it: the loops below
     skip_radius: 1.0            # a route point is skipped only inside this circle (the car's full lock 0.9-1.1 m);
                                 # with 1.65 the search route's 1.3 m curves had their points thrown away
     use_search_loop: false      # true = laps of the course file search_loop instead (sim 3 Dec: fewer cards)

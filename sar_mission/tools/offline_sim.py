@@ -43,6 +43,7 @@ from sar_mission.core.tracker import TargetTracker, probs_from_label  # noqa: E4
 from sar_mission.core.colour import ColourVote, StarColours  # noqa: E402
 from sar_mission.core import waypoints as W  # noqa: E402
 from sar_mission.core.known_route import KnownRoutes, clean_route  # noqa: E402
+from sar_mission.core.course import search_route_for  # noqa: E402
 from sar_mission.core.localizer import LocalizerParams, MapLocalizer  # noqa: E402
 from sar_mission.core.map_diff import MapDiffTracker, from_live_grid  # noqa: E402
 from sar_mission.core.prior_map import PriorMap  # noqa: E402
@@ -202,9 +203,9 @@ def run(seed, args, verbose=False):
             clr = 0.25 if loop else args.route_clearance
             lanes = clean_route(prior, ar.first, clr, dims, segments=not args.points_only)
             ring_builder = lambda xy, hd: clean_route(prior, ar.ring(xy, hd), clr, dims, segments=not args.points_only)
-            sr = (args.course_data or {}).get('search_route') if args.search_route else None
+            sr = search_route_for(args.course_data, args.corner) if args.search_route else None
             if sr:   # as mission_manager with use_search_route: the coverage path, then mop-up
-                lanes, ring_builder = list(sr['points']), (lambda xy, hd: [])
+                lanes, ring_builder = list(sr), (lambda xy, hd: [])
             exit_lap = ar.exit_lap
             exit_turn = ar.turnaround
         else:
@@ -234,7 +235,7 @@ def run(seed, args, verbose=False):
                    skip_unreachable=not args.keep_lap_points,
                    gate_stop_dist=args.gate_stop,
                    exit_via_route=not args.direct_exit) if small else {}
-    if small and args.search_route and (args.course_data or {}).get('search_route'):
+    if small and args.search_route and search_route_for(args.course_data, args.corner):
         timers['lanes_end'] = timers['ring_end']
         gate_kw['turn_radius'] = args.skip_radius
         if args.pass_window:
@@ -249,7 +250,7 @@ def run(seed, args, verbose=False):
         for k, v in cy['mission'].items():
             if hasattr(mp, k) and k not in ('turn_radius', 'start_on', 'expected_cards'):
                 setattr(mp, k, type(getattr(mp, k))(v))
-        if small and args.search_route and (args.course_data or {}).get('search_route'):
+        if small and args.search_route and search_route_for(args.course_data, args.corner):
             mp.lanes_end = mp.ring_end
             mp.turn_radius = float(cy['mission'].get('skip_radius', args.skip_radius))
             if args.pass_window:

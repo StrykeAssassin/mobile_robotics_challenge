@@ -18,6 +18,7 @@ from rclpy.node import Node
 from std_msgs.msg import Bool, String
 
 from ..core import waypoints as W
+from ..core.course import search_route_for
 from ..core.known_route import KnownRoutes
 from ..core.mission import DONE, MissionLogic, MissionParams
 from . import ros_utils as U
@@ -40,27 +41,26 @@ class MissionManager(Node):
             mode = 'loops' if max(self.arena.size_x, self.arena.size_y) <= 12.0 else 'lanes'
         course = U.course_from_params(self)
         self.search_route = False
-        sr = course.get('search_route') if course else None
-        if sr and prior is not None and bool(U.param(self, 'use_search_route', True)):
-            corner = str(U.param(self, 'start_corner', 'SW')).upper()
-            if corner == sr['start']:
+        corner = str(U.param(self, 'start_corner', 'SW')).upper()
+        sr = search_route_for(course, corner)
+        if prior is not None and bool(U.param(self, 'use_search_route', True)):
+            if sr:
                 mode = 'search_route'
             else:
-                self.get_logger().warn('the course file search_route is for a %s start, not %s: using the loops'
-                                       % (sr['start'], corner))
+                self.get_logger().warn('the course file has no search route for a %s start: using the loops' % corner)
         if mode == 'search_route':
             # the coverage path from the course file (6 Dec): one route for the whole search, then
             # mop-up visits to cards seen but not read. The ring/figure-8 below, cleaned round the
             # squash-court pieces, turned into a jagged path passing 2 cm from cones.
             self.search_route = True
-            lanes = list(sr['points'])
+            lanes = list(sr)
             ring = lambda xy, hd: []
             ar = W.ArenaRoutes(self.arena, self.arena.start, pattern=['ring'],
                                inset=float(U.param(self, 'ring_inset', 1.3)),
                                corner_cut=float(U.param(self, 'ring_corner', 1.9)))
             exit_lap, exit_turn = ar.exit_lap, ar.turnaround
-            self.get_logger().info('search route from the course file: %d points, %.0f m'
-                                   % (len(lanes), W.route_length(lanes)))
+            self.get_logger().info('search route from the course file for a %s start: %d points, %.0f m'
+                                   % (corner, len(lanes), W.route_length(lanes)))
         elif mode == 'loops':
             # the 10 x 7 m arena: laps (ring, then the pattern), see core/waypoints.ArenaRoutes
             loop = course.get('search_loop') if (course and prior is not None and U.param(self, 'use_search_loop', False)) else None
