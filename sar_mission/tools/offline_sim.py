@@ -123,6 +123,16 @@ class SimWorld(object):
 CAR_HALF = (0.25, 0.15)      # half length, half width of the car footprint (m)
 
 
+
+def car_config(path):
+    """Driver, planner and mission settings from a car.yaml, as the nodes on the car read them."""
+    import yaml
+    y = yaml.safe_load(open(path))
+    sec = lambda n: dict((y.get(n) or {}).get('ros__parameters') or {})
+    drv = sec('/**')
+    drv.update(sec('local_driver'))
+    return {'driver': drv, 'planner': sec('path_planner'), 'mission': sec('mission_manager')}
+
 def zone_fully_inside(lay, pose):
     """Colour of the corner zone the whole car footprint is inside, or None."""
     c, s = math.cos(pose.yaw), math.sin(pose.yaw)
@@ -227,11 +237,23 @@ def run(seed, args, verbose=False):
     if small and args.search_route and (args.course_data or {}).get('search_route'):
         timers['lanes_end'] = timers['ring_end']
         gate_kw['turn_radius'] = args.skip_radius
+        if args.pass_window:
+            gate_kw['wp_pass_window'] = args.pass_window
     if args.mission == 'new':
         mp = MissionParams(expected_cards=args.boards, route_inspect=args.route_inspect, **dict(timers, **gate_kw))
     else:     # the mission before the 12-card changes: stops for every card, leaves after 4 classes
         mp = MissionParams(expected_cards=0, route_inspect='always', creep=0.0, revisit_dwell=6.0,
                            **dict(timers, **gate_kw))
+    if args.car_config:   # the car's own driver, planner and mission settings (config/car.yaml)
+        cy = car_config(args.car_config)
+        for k, v in cy['mission'].items():
+            if hasattr(mp, k) and k not in ('turn_radius', 'start_on', 'expected_cards'):
+                setattr(mp, k, type(getattr(mp, k))(v))
+        if small and args.search_route and (args.course_data or {}).get('search_route'):
+            mp.lanes_end = mp.ring_end
+            mp.turn_radius = float(cy['mission'].get('skip_radius', args.skip_radius))
+            if args.pass_window:
+                mp.wp_pass_window = args.pass_window
     clear_fn = lambda x, y, r, ign: grid.clear(x, y, r, ign, 0.45)
     mission = MissionLogic(mp, arena, lanes, ring_builder, gates_cfg, clear_fn=clear_fn,
                            exit_lap_builder=exit_lap if small else None,
@@ -247,6 +269,11 @@ def run(seed, args, verbose=False):
                       **dict((k, v) for k, v in (('stop_dist', args.stop_dist), ('min_free', args.min_free),
                                                  ('min_need', args.min_need), ('reverse_time', args.reverse_time),
                                                  ('reverse_patience', args.reverse_patience)) if v > 0))
+    if args.car_config:
+        for k, v in cy['driver'].items():
+            if hasattr(dp, k) and k != 'steer_options':
+                setattr(dp, k, type(getattr(dp, k))(v))
+        planner.inflation = float(cy['planner'].get('inflation', planner.inflation))
     if small:
         fence = mission_fence(arena, args.fence_margin, not args.no_zone_fence)
         mc = args.map_course or args.course_data
@@ -684,6 +711,10 @@ def main():
     ap.add_argument('--loop-pattern', default='ring', help='laps on the search loop: ring, or ring,figure8')
     ap.add_argument('--no-pieces-in-fence', action='store_true', help='driver fence without the mapped pieces')
     ap.add_argument('--search-route', action='store_true', help='drive the course file search_route (6 Dec coverage path)')
+    ap.add_argument('--pass-window', type=float, default=0.0,
+                    help='with --search-route: a point counts as passed only this close (m; 0 = mission default 2.5)')
+    ap.add_argument('--car-config', default='',
+                    help='take the driver, planner and mission settings from this car.yaml (as on the car)')
     ap.add_argument('--skip-radius', type=float, default=1.0, help='with --search-route: skip points only inside this circle')
     ap.add_argument('--search-loop', action='store_true',
                     help='laps of the course file search_loop instead of ring/figure-8 (3 Dec: fewer cards found)')
@@ -731,6 +762,11 @@ def main():
     ap.add_argument('-v', '--verbose', action='store_true')
     ap.add_argument('--trace', action='store_true')
     args = ap.parse_args()
+    if args.car_config:   # the car itself: reverse as the car does, the planning radius as the car's
+        cy = car_config(args.car_config)
+        args.reverse = bool(cy['driver'].get('reverse_allowed', args.reverse))
+        args.turn_radius = float(cy['driver'].get('turn_radius', args.turn_radius))
+        args.watchdog = args.watchdog or float(cy['driver'].get('watchdog', 0.0))
     args.car = None
     if args.car_model:
         import json
