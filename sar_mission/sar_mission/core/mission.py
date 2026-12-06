@@ -251,7 +251,10 @@ class MissionLogic(object):
                                                             kinds=('recheck',), order='conf'):
                 return self.route
             # 3. cards still missing: another lap while there's time
-            if p.expected_cards and n_conf < p.expected_cards and self.elapsed(now) < p.ring_end - 90.0:
+            # (no lap to drive, as with the search route: straight on to the exit; 6 Dec it flipped
+            # RING <-> MOPUP every tick for ~10 s first)
+            if p.expected_cards and n_conf < p.expected_cards and self.elapsed(now) < p.ring_end - 90.0 and \
+                    self._has_ring(pose):
                 self.laps = getattr(self, 'laps', 0) + 1
                 self._start_ring(now, pose, reason='%d/%d cards confirmed: extra lap %d' % (
                     n_conf, p.expected_cards, self.laps))
@@ -333,6 +336,10 @@ class MissionLogic(object):
         self.route = [self.arena.to_odom(x, y) for x, y in lap]
         self.idx = 0
         self.best_d = None
+
+    def _has_ring(self, pose):
+        ax, ay = self.arena.to_arena(pose.x, pose.y)
+        return bool(self.ring_builder((ax, ay), self.arena.yaw_to_arena(pose.yaw)))
 
     def _start_ring(self, now, pose, reason):
         ax, ay = self.arena.to_arena(pose.x, pose.y)
