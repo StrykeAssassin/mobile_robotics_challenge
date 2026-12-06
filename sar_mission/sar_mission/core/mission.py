@@ -99,7 +99,8 @@ class MissionLogic(object):
         self.corridor_fn = corridor_fn
         self.gates_arena = dict(gates_arena)
         # the exit is one of the OTHER three corners (scoring sheet 4.3): drop the start zone's gate
-        sx, sy = arena.start.x, arena.start.y
+        home = getattr(arena, 'home', arena.start)
+        sx, sy = home.x, home.y
         near = min(self.gates_arena.items(), key=lambda kv: math.hypot(kv[1][0] - sx, kv[1][1] - sy)) \
             if self.gates_arena else None
         self.start_gate = near[0] if near and math.hypot(near[1][0] - sx, near[1][1] - sy) < 1.5 else None

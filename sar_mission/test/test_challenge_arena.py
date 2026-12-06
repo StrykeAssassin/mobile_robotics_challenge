@@ -90,6 +90,21 @@ def test_mission_never_exits_through_the_start_zone():
     assert m.exit_colour != 'red'
 
 
+def test_start_found_after_launch_moves_the_start_zone():
+    # start_corner:=auto: the frame stays on the SW mark, the car turns out to be in NE
+    a = arena()
+    a.home = start_pose_from_corner('NE', DIMS, 0.75, 'edge')
+    assert start_corner_of(a) == 'NE'
+    gates = W.default_gates(a)
+    m = MissionLogic(MissionParams(), a, [(3.0, 1.0)], lambda xy, hd: [(3.0, 1.0)], gates)
+    ne = min(gates, key=lambda c: math.hypot(gates[c][0] - 9.25, gates[c][1] - 6.25))
+    assert m.start_gate == ne and ne not in m.gates_arena
+    ox, oy = a.to_odom(8.5, 6.2)           # on the NE zone's keep-out line
+    near = lambda fence: min(math.hypot(x - ox, y - oy) for x, y in fence)
+    assert near(mission_fence(a)) > 0.2                     # NE (the start zone) is open
+    assert near(mission_fence(arena('SW'))) < 0.2           # with an SW start it is fenced off
+
+
 def test_time_score_and_total():
     assert S.time_score(200) == 1.0
     assert abs(S.time_score(360) - 0.9) < 1e-9

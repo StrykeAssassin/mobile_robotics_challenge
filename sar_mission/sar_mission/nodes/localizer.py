@@ -18,6 +18,7 @@ the stack has to know a map exists.
 The particle filter is core/localizer.py. It holds the correction (dead reckoning on the ZED) while
 the scan doesn't match the map well, e.g. right after a big change in the course.
 """
+import json
 import math
 
 from geometry_msgs.msg import TransformStamped
@@ -28,7 +29,8 @@ from std_msgs.msg import Bool, String
 import tf2_ros
 
 from ..core.geometry import Pose2D, quat_from_yaw
-from ..core.localizer import LocalizerParams, MapLocalizer, compose, fit_start_pose, inverse, relative, start_corner_scores
+from ..core.localizer import (LocalizerParams, MapLocalizer, compose, find_start_corner, fit_start_pose, inverse,
+                              relative, start_corner_scores)
 from ..core.scan_utils import Scan
 from ..core.tracking_check import OdomGuard, TrackingCheck, expected_wall_side, wall_side
 from . import ros_utils as U
@@ -50,7 +52,15 @@ class Localizer(Node):
             self.get_logger().info('no prior_map: localizing against the court walls (%.2f x %.2f m)'
                                    % (self.arena.size_x, self.arena.size_y))
         self.corner = str(U.param(self, 'start_corner', 'SW')).upper()
-        self.expect_side = expected_wall_side(self.corner, U.param(self, 'start_heading', 'edge'))
+        # start_corner:=auto: the corner is found on the map (fit_start), so no wall-side check
+        self.auto_corner = self.corner == 'AUTO'
+        if self.auto_corner:
+            self.corner = 'SW'
+        self.marks = U.start_marks(self, U.course_from_params(self))
+        self.expect_side = None if self.auto_corner else \
+            expected_wall_side(self.corner, U.param(self, 'start_heading', 'edge'))
+        self.found_corner = None
+        self.published = None
         self.start_checks = []
         self.corner_scores = []
         course = U.course_from_params(self)
@@ -97,6 +107,9 @@ class Localizer(Node):
         self.tf_pub = tf2_ros.TransformBroadcaster(self)
         self.odom_pub = self.create_publisher(Odometry, '/sar/odom', U.SENSOR_QOS)
         self.status_pub = self.create_publisher(String, '/sar/loc_status', U.RELIABLE_QOS)
+        self.corner_pub = self.create_publisher(String, '/sar/start_corner', U.LATCHED_QOS)
+        if not self.auto_corner:
+            self.publish_corner(self.corner, True, 'start_corner:=%s' % self.corner)
         self.create_subscription(Odometry, U.param(self, 'raw_odom_topic', '/zed/zed_node/odom'),
                                  self.on_odom, U.SENSOR_QOS)
         self.create_subscription(LaserScan, U.param(self, 'scan_topic', '/sar/scan'), self.on_scan, U.SENSOR_QOS)
@@ -175,6 +188,9 @@ class Localizer(Node):
         self.fit_n += 1
         if self.fit_n % self.fit_scans:
             return
+        if self.auto_corner:
+            self.fit_corner()
+            return
         p, best, nom = fit_start_pose(self.prior, self.fit_buf, self.arena.start, (self.offset[0], self.offset[1]),
                                       xy_range=self.fit_range)
         if p is None or best < self.fit_min or best - nom < self.fit_gain:
@@ -192,6 +208,37 @@ class Localizer(Node):
                                    '(%.2f, %.2f): %.0f%% of beams on the map there, %.0f%% at the mark'
                                    % (p.x, p.y, math.degrees(p.yaw), math.hypot(p.x - s.x, p.y - s.y), s.x, s.y,
                                       100 * best, 100 * nom))
+
+    def fit_corner(self):
+        """start_corner:=auto: fit the still scans at every corner's start mark; the car is in the corner
+        that fits best. Re-fitted every few scans until the car moves; the newest result is used."""
+        off = (self.offset[0], self.offset[1])
+        corner, p, best, sure, scores = find_start_corner(self.prior, self.fit_buf, self.marks, off,
+                                                          xy_range=self.fit_range, min_fit=self.fit_min)
+        if corner is None or p is None:
+            return
+        text = ', '.join('%s %.0f%%' % (c, 100 * scores[c]) for c in U.CORNERS if c in scores)
+        if not sure and self.found_corner is not None:
+            return                    # keep the last confident answer
+        if (corner, sure) != self.published or self.fit_pose is None or \
+                math.hypot(p.x - self.fit_pose.x, p.y - self.fit_pose.y) > 0.05:
+            m = self.marks[corner]
+            log = self.get_logger().info if sure else self.get_logger().warn
+            log('START CORNER %s%s: car at (%.2f, %.2f) %+.0f deg, %.2f m from the mark. Beams on the map from '
+                'each corner: %s' % (corner, '' if sure else ' (UNSURE: check the car is squared in a start zone)',
+                                     p.x, p.y, math.degrees(p.yaw), math.hypot(p.x - m.x, p.y - m.y), text))
+        self.loc.set_pose(self.raw, p)
+        self.fit_pose = p
+        if (corner, sure) != self.published:
+            self.publish_corner(corner, sure, text)
+        if sure:
+            self.found_corner = corner
+
+    def publish_corner(self, corner, sure, why):
+        self.published = (corner, sure)
+        m = String()
+        m.data = json.dumps({'corner': corner, 'sure': bool(sure), 'why': why})
+        self.corner_pub.publish(m)
 
     def check_start(self, msg):
         """Before the car moves: is the long wall on the side start_corner says? (1 Dec: the car was

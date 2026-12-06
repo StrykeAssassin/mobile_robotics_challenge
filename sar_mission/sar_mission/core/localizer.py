@@ -293,6 +293,27 @@ def fit_start_pose(prior_map, scans, nominal, sensor_offset=(0.0, 0.0), xy_range
     return best[1], best[2], nom_score
 
 
+def find_start_corner(prior_map, scans, marks, sensor_offset=(0.0, 0.0), xy_range=0.45, yaw_range_deg=12.0,
+                      min_fit=0.6, min_lead=0.1):
+    """start_corner:=auto: which start mark do still scans fit best, and where exactly is the car?
+    marks: {corner: start pose (arena frame)}. Returns (corner, pose, fraction, sure, {corner: fraction}):
+    sure = the best fit explains >= min_fit of the beams and beats the next corner by >= min_lead (the
+    walls alone look the same from opposite corners; the pieces tell them apart)."""
+    fits = {}
+    for corner, mark in marks.items():
+        p, best, nom = fit_start_pose(prior_map, scans, mark, sensor_offset, xy_range=xy_range,
+                                      yaw_range_deg=yaw_range_deg)
+        fits[corner] = (p, best, nom)
+    if not fits:
+        return None, None, 0.0, False, {}
+    order = sorted(fits, key=lambda c: -fits[c][1])
+    c = order[0]
+    second = fits[order[1]][1] if len(order) > 1 else 0.0
+    p, best, _ = fits[c]
+    sure = p is not None and best >= min_fit and best - second >= min_lead
+    return c, p, best, sure, dict((k, round(v[1], 3)) for k, v in fits.items())
+
+
 def start_corner_scores(prior_map, arena_size, scan, inset=0.75, heading='edge', sensor_offset=(0.2, 0.0),
                         sigma=0.12, max_range=4.5, xy=(-0.2, 0.0, 0.2), yaw_deg=(-6.0, -3.0, 0.0, 3.0, 6.0)):
     """Before the car moves: how well does this scan fit the map from each corner's start mark?

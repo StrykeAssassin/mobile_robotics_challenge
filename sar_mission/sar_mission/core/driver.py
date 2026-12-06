@@ -406,7 +406,8 @@ def zone_fence(arena, corners, step=0.2):
 
 
 def start_corner_of(arena):
-    sx, sy = arena.start.x, arena.start.y
+    home = getattr(arena, 'home', arena.start)
+    sx, sy = home.x, home.y
     return ('S' if sy < arena.size_y / 2 else 'N') + ('W' if sx < arena.size_x / 2 else 'E')
 
 

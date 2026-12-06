@@ -19,6 +19,7 @@ from std_msgs.msg import Bool, String
 
 from ..core import waypoints as W
 from ..core.course import search_route_for
+from ..core.driver import start_corner_of
 from ..core.known_route import KnownRoutes
 from ..core.mission import DONE, MissionLogic, MissionParams
 from . import ros_utils as U
@@ -29,19 +30,55 @@ class MissionManager(Node):
         super().__init__('mission_manager')
         self.odom_frame = U.param(self, 'odom_frame', 'odom')
         self.arena = U.arena_from_params(self)
+        # start_corner:=auto: the localizer finds the corner on the map before the car moves and
+        # publishes it on /sar/start_corner; nothing starts until it has
+        self.auto_corner = U.auto_corner(self)
+        self.corner_known = not self.auto_corner
+        self.exit_rule = U.param(self, 'exit_rule', 'stars')
+        self.allowed_from_cards = []
+        self.grid = None
+        self.prior = U.prior_from_params(self, self.arena)
+        self.course = U.course_from_params(self)
+        self.course_starts = U.start_marks(self, self.course)
+        self._build()
+        kw = self.kw
+        self.pose = None
+        self.targets = []
+        self.candidates = []
+        self.exit_info = None
+        self.mats = {}
+        self.go = kw['start_on'] != 'topic'
+        self.reported = False
+        self.n_events = 0
+        self.create_subscription(Odometry, U.param(self, 'odom_topic', '/zed/zed_node/odom'), self.on_odom,
+                                 U.SENSOR_QOS)
+        self.create_subscription(String, '/sar/targets', self.on_targets, U.RELIABLE_QOS)
+        self.create_subscription(String, '/sar/exit', self.on_exit, U.RELIABLE_QOS)
+        self.create_subscription(String, '/sar/mats', self.on_mats, U.RELIABLE_QOS)
+        self.create_subscription(OccupancyGrid, '/sar/grid', self.on_grid, U.RELIABLE_QOS)
+        self.create_subscription(Bool, '/sar/go', self.on_go, U.RELIABLE_QOS)
+        self.route_pub = self.create_publisher(Path, '/sar/route', U.RELIABLE_QOS)
+        self.state_pub = self.create_publisher(String, '/sar/state', U.RELIABLE_QOS)
+        self.fb_pub = self.create_publisher(String, '/sar/inspect_feedback', U.RELIABLE_QOS)
+        self.create_timer(0.2, self.tick)
+        self.create_subscription(String, '/sar/start_corner', self.on_start_corner, U.LATCHED_QOS)
+
+
+    def _build(self):
+        """Routes, gates and the state machine for the start corner in self.arena.home."""
         n_lanes = int(U.param(self, 'n_lanes', 3))
         inset = float(U.param(self, 'ring_inset', 3.0))
         pull = float(U.param(self, 'ring_mid_pull', 0.0))
         overrun = float(U.param(self, 'lane_overrun', 1.0))
         axis = U.param(self, 'lane_axis', 'auto')
-        prior = U.prior_from_params(self, self.arena)
+        prior = self.prior
         exit_lap = exit_turn = None
         mode = str(U.param(self, 'route_mode', 'auto'))
         if mode == 'auto':
             mode = 'loops' if max(self.arena.size_x, self.arena.size_y) <= 12.0 else 'lanes'
-        course = U.course_from_params(self)
+        course = self.course
         self.search_route = False
-        corner = str(U.param(self, 'start_corner', 'SW')).upper()
+        corner = start_corner_of(self.arena)
         sr = search_route_for(course, corner)
         if prior is not None and bool(U.param(self, 'use_search_route', True)):
             if sr:
@@ -55,7 +92,7 @@ class MissionManager(Node):
             self.search_route = True
             lanes = list(sr)
             ring = lambda xy, hd: []
-            ar = W.ArenaRoutes(self.arena, self.arena.start, pattern=['ring'],
+            ar = W.ArenaRoutes(self.arena, self.arena.home, pattern=['ring'],
                                inset=float(U.param(self, 'ring_inset', 1.3)),
                                corner_cut=float(U.param(self, 'ring_corner', 1.9)))
             exit_lap, exit_turn = ar.exit_lap, ar.turnaround
@@ -67,7 +104,7 @@ class MissionManager(Node):
             if loop:
                 # known course: one smooth loop fitted between the obstacles (course file search_loop);
                 # the ring/figure-8 at fixed insets runs through cones and boxes on the squash court
-                ar = W.ArenaRoutes(self.arena, self.arena.start,
+                ar = W.ArenaRoutes(self.arena, self.arena.home,
                                    pattern=list(U.param(self, 'known_lap_pattern', ['ring'])),
                                    corner_cut=loop['corner_radius'], bounds=loop['bounds'],
                                    f8_radius=float(U.param(self, 'figure8_radius', 1.9)))
@@ -75,7 +112,7 @@ class MissionManager(Node):
                                        % (loop['bounds'][0], loop['bounds'][2], loop['bounds'][1],
                                           loop['bounds'][3], loop['corner_radius']))
             else:
-                ar = W.ArenaRoutes(self.arena, self.arena.start,
+                ar = W.ArenaRoutes(self.arena, self.arena.home,
                                    pattern=list(U.param(self, 'lap_pattern', ['ring', 'figure8'])),
                                    inset=float(U.param(self, 'ring_inset', 1.3)),
                                    corner_cut=float(U.param(self, 'ring_corner', 1.9)),
@@ -100,7 +137,7 @@ class MissionManager(Node):
                                    '%.0f%% -> %.0f%%' % (len(lanes), len(kr.gaps), 100 * kr.coverage_before,
                                                          100 * kr.coverage_after))
         else:
-            lanes = W.lanes(self.arena, self.arena.start, n_lanes=n_lanes, overrun=overrun, axis=axis)
+            lanes = W.lanes(self.arena, self.arena.home, n_lanes=n_lanes, overrun=overrun, axis=axis)
             ring = lambda xy, hd: W.ring(self.arena, xy, hd, inset=inset, mid_pull=pull)
         colours = list(U.param(self, 'gate_colours', ['yellow', 'blue', 'green', 'red']))
         if course and course.get('corner_colours'):
@@ -111,8 +148,6 @@ class MissionManager(Node):
         if course and course['exits']:
             gates.update(course['exits'])
             self.get_logger().info('exits from the course file: %s' % course['exits'])
-        self.exit_rule = U.param(self, 'exit_rule', 'stars')
-        self.allowed_from_cards = []
         names = ['lanes_end', 'ring_end', 'forced_exit', 'estop', 'inspect_max_dist', 'inspect_cap',
                  'inspect_budget', 'inspect_dwell', 'view_distance', 'pre_distance', 'gate_tolerance',
                  'gate_half_size', 'min_targets_for_shortcut', 'jump_threshold', 'jump_speed', 'wp_block_time',
@@ -127,33 +162,31 @@ class MissionManager(Node):
         kw['turn_radius'] = float(U.param(self, 'skip_radius', U.param(self, 'turn_radius', 1.65)))
         if self.search_route:
             kw['lanes_end'] = kw['ring_end']        # the route is the whole search: don't cut it at lanes_end
-        self.grid = None
         corridor = (lambda x, y: prior.clearance(x, y)) if prior is not None else None
         self.logic = MissionLogic(MissionParams(**kw), self.arena, lanes, ring, gates, clear_fn=self._clear,
                                   exit_lap_builder=exit_lap, exit_turn_builder=exit_turn, corridor_fn=corridor)
-        self.pose = None
-        self.targets = []
-        self.candidates = []
-        self.exit_info = None
-        self.mats = {}
-        self.go = kw['start_on'] != 'topic'
-        self.reported = False
-        self.n_events = 0
-        self.create_subscription(Odometry, U.param(self, 'odom_topic', '/zed/zed_node/odom'), self.on_odom,
-                                 U.SENSOR_QOS)
-        self.create_subscription(String, '/sar/targets', self.on_targets, U.RELIABLE_QOS)
-        self.create_subscription(String, '/sar/exit', self.on_exit, U.RELIABLE_QOS)
-        self.create_subscription(String, '/sar/mats', self.on_mats, U.RELIABLE_QOS)
-        self.create_subscription(OccupancyGrid, '/sar/grid', self.on_grid, U.RELIABLE_QOS)
-        self.create_subscription(Bool, '/sar/go', self.on_go, U.RELIABLE_QOS)
-        self.route_pub = self.create_publisher(Path, '/sar/route', U.RELIABLE_QOS)
-        self.state_pub = self.create_publisher(String, '/sar/state', U.RELIABLE_QOS)
-        self.fb_pub = self.create_publisher(String, '/sar/inspect_feedback', U.RELIABLE_QOS)
-        self.create_timer(0.2, self.tick)
-        self.get_logger().info('mission_manager ready: start %s, %d lanes (%.0f m), gates %s'
-                               % (self.arena.start, n_lanes, W.route_length(lanes), gates))
+        self.kw = kw
+        self.get_logger().info('mission ready: start %s, %d lanes (%.0f m), gates %s'
+                               % (self.arena.home, n_lanes, W.route_length(lanes), gates))
 
     # ---- inputs ------------------------------------------------------------------------------
+    def on_start_corner(self, msg):
+        d = U.json_from(msg) or {}
+        corner = str(d.get('corner', '')).upper()
+        if corner not in self.course_starts:
+            return
+        if self.logic.state != 'WAIT':
+            if corner != start_corner_of(self.arena):
+                self.get_logger().warn('start corner %s reported after the start: ignored' % corner)
+            return
+        self.corner_known = True
+        if corner == start_corner_of(self.arena):
+            return
+        self.arena.home = self.course_starts[corner]
+        self.get_logger().info('start corner from the localizer: %s (%s)' % (corner, d.get('why', '')))
+        self._build()
+        self.n_events = 0
+
     def on_odom(self, msg):
         self.pose, _ = U.pose_from_odom(msg)
 
@@ -193,6 +226,11 @@ class MissionManager(Node):
     # ---- loop ----------------------------------------------------------------------------------
     def tick(self):
         if self.pose is None or not self.go:
+            return
+        if not self.corner_known:
+            if not getattr(self, '_waiting_logged', False):
+                self.get_logger().info('waiting for the localizer to find the start corner')
+                self._waiting_logged = True
             return
         now = U.now_sec(self)
         route = self.logic.update(now, self.pose, self.candidates, self.targets, self._exit_info(), self.mats)

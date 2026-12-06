@@ -52,3 +52,14 @@ def test_keeps_the_mark_when_the_car_is_on_it():
     p, best, nom = fit_start_pose(prior, [_scan(prior, mark)], mark, (-0.01, 0.06))
     assert math.hypot(p.x - mark.x, p.y - mark.y) < 0.08
     assert best - nom < 0.1
+
+
+def test_finds_the_start_corner():
+    from sar_mission.core.localizer import find_start_corner
+    c = load_course(COURSE)
+    prior = course_prior(c)
+    for corner, mark in c['starts'].items():
+        true = Pose2D(mark.x + 0.1, mark.y - 0.1, mark.yaw + math.radians(3.0))
+        got, p, best, sure, scores = find_start_corner(prior, [_scan(prior, true)], c['starts'], (-0.01, 0.06))
+        assert got == corner and sure, (corner, scores)
+        assert math.hypot(p.x - true.x, p.y - true.y) < 0.1

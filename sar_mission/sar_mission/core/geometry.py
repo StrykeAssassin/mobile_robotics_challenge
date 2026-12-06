@@ -111,6 +111,9 @@ class ArenaFrame(object):
     def __init__(self, start_pose_arena, arena_size=20.0, search_min=None, search_max=None,
                  search_box=None, zone=1.5):
         self.start = start_pose_arena
+        # where the car starts (its start zone): the same as `start` (the frame's origin) unless the
+        # corner was found after launch (start_corner:=auto), when the frame stays on the SW mark
+        self.home = start_pose_arena
         self.size_x, self.size_y = arena_dims(arena_size)
         self.size = max(self.size_x, self.size_y)   # legacy: square arenas only
         self.zone = float(zone)

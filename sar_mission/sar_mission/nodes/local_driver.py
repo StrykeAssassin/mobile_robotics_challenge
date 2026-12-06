@@ -13,7 +13,7 @@ from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 import tf2_ros
 
-from ..core.driver import DriverLogic, DriverParams, mission_fence
+from ..core.driver import DriverLogic, DriverParams, mission_fence, start_corner_of
 from ..core.scan_utils import Scan
 from ..core.steering import SteeringShaper
 from . import ros_utils as U
@@ -60,17 +60,18 @@ class LocalDriver(Node):
         self.use_fence = bool(U.param(self, 'use_fence', True))
         self.fence_margin = float(U.param(self, 'fence_margin', 0.0))
         self.zone_keep_out = bool(U.param(self, 'zone_keep_out', True))
-        fence = mission_fence(arena, self.fence_margin, self.zone_keep_out) if self.use_fence else None
+        self.fence_pieces = []
         # known course (prior_map:=course): the mapped pieces join the fence, so a reverse knows what is
         # behind the car (the camera faces forward; 3 Dec most collisions were on reverse)
-        if fence is not None and str(U.param(self, 'prior_map', '') or '') == 'course' and \
+        if self.use_fence and str(U.param(self, 'prior_map', '') or '') == 'course' and \
                 bool(U.param(self, 'pieces_in_fence', True)):
             course = U.course_from_params(self)
             if course and course['obstacles']:
                 from ..core.course import piece_outline_points
-                fence = list(fence) + [arena.to_odom(x, y) for x, y in piece_outline_points(course)]
+                self.fence_pieces = [arena.to_odom(x, y) for x, y in piece_outline_points(course)]
                 self.get_logger().info('fence: walls + %d mapped pieces' % len(course['obstacles']))
-        self.logic = DriverLogic(dp, fence=fence)
+        self.logic = DriverLogic(dp, fence=self._fence())
+        self.course_starts = U.start_marks(self, U.course_from_params(self))
         # pieces not in the fence (pieces_in_fence: false): still use them for the check BEHIND the car,
         # which the camera can't see (4 Dec: reverses bumped into pieces)
         if str(U.param(self, 'prior_map', '') or '') == 'course' and not bool(U.param(self, 'pieces_in_fence', True)):
@@ -100,6 +101,7 @@ class LocalDriver(Node):
         self.create_subscription(Path, '/sar/path', self.on_path, U.RELIABLE_QOS)
         self.create_subscription(Path, '/sar/route', self.on_route, U.RELIABLE_QOS)
         self.create_subscription(String, '/sar/state', self.on_state, U.RELIABLE_QOS)
+        self.create_subscription(String, '/sar/start_corner', self.on_start_corner, U.LATCHED_QOS)
         self.mission_state = ''
         self.route_end = None
         self.cmd_pub = self.create_publisher(Twist, U.param(self, 'cmd_topic', '/cmd_vel'), U.RELIABLE_QOS)
@@ -129,6 +131,20 @@ class LocalDriver(Node):
         pts = U.path_points(msg)
         self.route_end = pts[-1] if pts else self.route_end
 
+    def _fence(self, exit_xy=None):
+        """Walls + keep-out lines round the corner zones except the start zone (and the exit, once leaving)."""
+        if not self.use_fence:
+            return None
+        return list(mission_fence(self.arena, self.fence_margin, self.zone_keep_out, exit_xy)) + self.fence_pieces
+
+    def on_start_corner(self, msg):
+        """start_corner:=auto: the localizer found the corner the car is in: let the car out of that zone."""
+        corner = str((U.json_from(msg) or {}).get('corner', '')).upper()
+        if corner in self.course_starts and corner != start_corner_of(self.arena) and self.mission_state in ('', 'WAIT'):
+            self.arena.home = self.course_starts[corner]
+            self.logic.set_fence(self._fence())
+            self.get_logger().info('start corner %s: fence opened round that zone' % corner)
+
     def on_state(self, msg):
         st = msg.data.split()[0] if msg.data else ''
         if st == 'EXIT' and self.mission_state != 'EXIT':
@@ -136,7 +152,7 @@ class LocalDriver(Node):
         self.mission_state = st
         # leaving: open the exit zone in the keep-out fence (the route ends at the exit gate)
         if st == 'EXIT' and self.use_fence and self.route_end is not None and not self.exit_open:
-            self.logic.set_fence(mission_fence(self.arena, self.fence_margin, self.zone_keep_out, self.route_end))
+            self.logic.set_fence(self._fence(self.route_end))
             self.exit_open = True
             self.get_logger().info('exit zone opened in the fence')
 

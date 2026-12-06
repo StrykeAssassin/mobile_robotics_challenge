@@ -6,13 +6,17 @@ import math
 
 import numpy as np
 import rclpy
-from rclpy.qos import QoSHistoryPolicy, QoSProfile, QoSReliabilityPolicy, qos_profile_sensor_data
+from rclpy.qos import QoSDurabilityPolicy, QoSHistoryPolicy, QoSProfile, QoSReliabilityPolicy, qos_profile_sensor_data
 
 from ..core.geometry import ArenaFrame, Pose2D, quat_to_rot, start_pose_from_corner, yaw_from_quat
 
 SENSOR_QOS = qos_profile_sensor_data
 RELIABLE_QOS = QoSProfile(depth=10, reliability=QoSReliabilityPolicy.RELIABLE,
                           history=QoSHistoryPolicy.KEEP_LAST)
+# the last message stays for late subscribers (/sar/start_corner)
+LATCHED_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE,
+                         history=QoSHistoryPolicy.KEEP_LAST, durability=QoSDurabilityPolicy.TRANSIENT_LOCAL)
+CORNERS = ('SW', 'SE', 'NE', 'NW')
 
 
 def param(node, name, default):
@@ -20,6 +24,21 @@ def param(node, name, default):
     if not node.has_parameter(name):
         node.declare_parameter(name, default)
     return node.get_parameter(name).value
+
+
+def auto_corner(node):
+    """start_corner:=auto: the localizer finds the start corner on the map."""
+    return str(param(node, 'start_corner', 'SW')).upper() == 'AUTO'
+
+
+def start_marks(node, course=None):
+    """{corner: start pose (arena frame)}: the course file's tape-measured marks, else the defaults."""
+    size = param(node, 'arena_size', [10.0, 7.0])
+    size = list(size) if isinstance(size, (list, tuple)) else float(size)
+    inset = float(param(node, 'start_inset', float(param(node, 'zone_size', 1.5)) / 2.0))
+    out = dict((c, start_pose_from_corner(c, size, inset, 'edge')) for c in CORNERS)
+    out.update(dict((c, p) for c, p in ((course or {}).get('starts') or {}).items() if c in CORNERS))
+    return out
 
 
 def course_from_params(node):
@@ -43,6 +62,8 @@ def arena_from_params(node):
     smax = float(param(node, 'search_max', -1.0))
     zone = float(param(node, 'zone_size', 1.5))
     corner = str(param(node, 'start_corner', 'SW')).upper()
+    if corner == 'AUTO':
+        corner = 'SW'      # frame anchored on the SW mark until the localizer finds the real corner
     heading = str(param(node, 'start_heading', 'edge'))
     inset = float(param(node, 'start_inset', zone / 2.0))
     start = start_pose_from_corner(corner, size, inset, heading)

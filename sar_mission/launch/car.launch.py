@@ -19,6 +19,8 @@ Useful switches:
                     (micro_ros_arduino_subscriber): analyse with tools/manual_drive_report.py
 
   start_corner:=yellow  the start zone's colour also works (corner_colours in the course file)
+  start_corner:=auto    (known-map mode) the localizer finds the corner on the map before the car moves;
+                        the mission waits for it, then drives that corner's search route
 
 Known-map mode (KNOWN_MAP.md): the fixed obstacles from the course file (config/course_squash.yaml,
 from the 1 Dec scan), or a saved map:
@@ -50,7 +52,7 @@ BAG_TOPICS = ['/zed/zed_node/odom', '/zed/zed_node/imu/data', '/tf', '/tf_static
 def _corner(name, course):
     """start_corner:=SW|SE|NE|NW, or the start zone's colour (start_corner:=yellow) looked up in the
     course file's corner_colours."""
-    if name.upper() in ('SW', 'SE', 'NE', 'NW'):
+    if name.upper() in ('SW', 'SE', 'NE', 'NW', 'AUTO'):
         return name.upper()
     from sar_mission.core.course import corner_for, load_course
     c = corner_for(name, load_course(course) if course else None)
@@ -71,6 +73,10 @@ def _nodes(context):
         # practice run with a hard time cap (seconds from the first move): search, exit, stop
         over.update({'lanes_end': 30.0, 'ring_end': 40.0, 'forced_exit': 60.0, 'estop': 90.0})
     known = bool(prior)
+    if corner == 'AUTO' and not known:
+        print('[car.launch] start_corner:=auto needs the map (prior_map:=course): using SW')
+        corner = 'SW'
+        over['start_corner'] = corner
     if prior == 'course' and not course:
         raise RuntimeError('prior_map:=course needs a course_file')
     guard = LaunchConfiguration('odom_guard').perform(context).lower() in ('true', '1', 'yes')
@@ -121,7 +127,7 @@ def generate_launch_description():
     # Jetson, depth_scan used 155% CPU for ~5 scans/s; one thread each brought it to 55% and the scan to 6/s
     single_thread = [SetEnvironmentVariable(n, '1') for n in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS')]
     items = single_thread + [
-        DeclareLaunchArgument('start_corner', default_value='SW'),
+        DeclareLaunchArgument('start_corner', default_value='auto'),
         DeclareLaunchArgument('detector', default_value='true'),
         DeclareLaunchArgument('mission', default_value='true'),
         DeclareLaunchArgument('launch_zed', default_value='false'),
