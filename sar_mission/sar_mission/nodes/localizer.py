@@ -28,7 +28,7 @@ from std_msgs.msg import Bool, String
 import tf2_ros
 
 from ..core.geometry import Pose2D, quat_from_yaw
-from ..core.localizer import LocalizerParams, MapLocalizer, compose, inverse, relative, start_corner_scores
+from ..core.localizer import LocalizerParams, MapLocalizer, compose, fit_start_pose, inverse, relative, start_corner_scores
 from ..core.scan_utils import Scan
 from ..core.tracking_check import OdomGuard, TrackingCheck, expected_wall_side, wall_side
 from . import ros_utils as U
@@ -78,6 +78,20 @@ class Localizer(Node):
         self.raw = None
         self.raw_zed = None
         self.offset = None
+        # start fit (6 Dec): while the car stands still, find where the scans put it near the start mark and
+        # start the localizer there. 4 Dec, every SW start: the scans fitted ~0.2 m nearer the south wall and
+        # ~0.15 m further back than the mark, and the correction then pulled the pose 0.2 m sideways in the
+        # first 2 s of driving. Replayed on the 4 Dec bags: that pull drops from 0.08-0.20 m to 0.01-0.06 m.
+        self.start_fit = bool(U.param(self, 'start_fit', True))
+        self.fit_scans = int(U.param(self, 'start_fit_scans', 12))
+        self.fit_min = float(U.param(self, 'start_fit_min', 0.6))      # fraction of beams on the map at the fit
+        self.fit_gain = float(U.param(self, 'start_fit_gain', 0.1))    # ... and this much better than the mark
+        self.fit_range = float(U.param(self, 'start_fit_range', 0.45))  # m searched round the mark
+        self.fit_buf = []
+        self.fit_n = 0
+        self.fit_pose = None
+        # map_correction false: drive on the (guarded) ZED odometry from the fitted start, no scan matching
+        self.map_correction = bool(U.param(self, 'map_correction', True))
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
         self.tf_pub = tf2_ros.TransformBroadcaster(self)
@@ -147,9 +161,37 @@ class Localizer(Node):
             rel = relative(self.raw_zed, sp)
             n = 0 if self.offset is None else self.offset[2]
             self.offset = (rel.x, rel.y, n + 1)
-        if not self.loc.needs_update(self.raw):
+        if self.start_fit and self.raw_zed is not None and math.hypot(self.raw_zed.x, self.raw_zed.y) < 0.05:
+            self.fit_start(msg)
+            return
+        if not self.map_correction or not self.loc.needs_update(self.raw):
             return
         self.loc.correct(self.raw, Scan.from_msg(msg), (self.offset[0], self.offset[1]))
+
+    def fit_start(self, msg):
+        """Car still at the start: re-fit its pose on the last few scans every few scans; the newest fit
+        before it moves is the one the run starts from."""
+        self.fit_buf = (self.fit_buf + [Scan.from_msg(msg)])[-self.fit_scans:]
+        self.fit_n += 1
+        if self.fit_n % self.fit_scans:
+            return
+        p, best, nom = fit_start_pose(self.prior, self.fit_buf, self.arena.start, (self.offset[0], self.offset[1]),
+                                      xy_range=self.fit_range)
+        if p is None or best < self.fit_min or best - nom < self.fit_gain:
+            if self.fit_pose is None and self.fit_n == self.fit_scans:
+                self.get_logger().info('START FIT: keeping the mark (%.0f%% of beams on the map there, best nearby %.0f%%)'
+                                       % (100 * nom, 100 * best))
+            return
+        moved = self.fit_pose is None or math.hypot(p.x - self.fit_pose.x, p.y - self.fit_pose.y) > 0.05 or \
+            abs(p.yaw - self.fit_pose.yaw) > math.radians(2.5)
+        self.loc.set_pose(self.raw, p)
+        self.fit_pose = p
+        if moved:
+            s = self.arena.start
+            self.get_logger().info('START FIT: the scans put the car at (%.2f, %.2f) %+.0f deg, %.2f m from the mark '
+                                   '(%.2f, %.2f): %.0f%% of beams on the map there, %.0f%% at the mark'
+                                   % (p.x, p.y, math.degrees(p.yaw), math.hypot(p.x - s.x, p.y - s.y), s.x, s.y,
+                                      100 * best, 100 * nom))
 
     def check_start(self, msg):
         """Before the car moves: is the long wall on the side start_corner says? (1 Dec: the car was
@@ -165,7 +207,8 @@ class Localizer(Node):
             sc = start_corner_scores(self.prior, (self.arena.size_x, self.arena.size_y), Scan.from_msg(msg),
                                      inset=float(U.param(self, 'start_inset', 0.75)),
                                      heading=U.param(self, 'start_heading', 'edge'),
-                                     sensor_offset=(self.sensor_offset, 0.0))
+                                     sensor_offset=(self.offset[0], self.offset[1]) if self.offset else
+                                     (self.sensor_offset, 0.0))
             if sc:
                 self.corner_scores.append(sc)
         if len(self.start_checks) < 20:

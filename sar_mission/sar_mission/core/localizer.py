@@ -240,6 +240,58 @@ class MapLocalizer(object):
         """Corrected pose in the odom (start) frame: what every other node should use."""
         return compose(self.C, raw)
 
+    def set_pose(self, raw, arena_pose, xy_std=0.05, yaw_std=math.radians(2.0)):
+        """The car is at arena_pose (e.g. from fit_start_pose while it stands still): particles there,
+        and the correction set at once (not rate-limited), so corrected(raw) lands on it."""
+        self.reset(arena_pose, xy_std, yaw_std)
+        ox, oy = self.arena.to_odom(arena_pose.x, arena_pose.y)
+        self.C = compose(Pose2D(ox, oy, self.arena.yaw_to_odom(arena_pose.yaw)), inverse(raw))
+        self.last_raw = Pose2D(raw.x, raw.y, raw.yaw)
+        self.last_update_raw = self.last_raw
+
+
+def fit_start_pose(prior_map, scans, nominal, sensor_offset=(0.0, 0.0), xy_range=0.45, xy_step=0.05,
+                   yaw_range_deg=10.0, yaw_step_deg=2.0, sigma=0.15, max_range=4.0):
+    """Where is the car, near its start mark, while it stands still? Grid search of (x, y, yaw) around
+    `nominal` (arena frame) for the pose where most beams of `scans` land on the map.
+    4 Dec: at every SW start the scans fitted the map best ~0.2 m nearer the south wall and ~0.15 m
+    further back than the mark (the car is placed by eye; the mark spread was +-0.15 m), and the
+    localizer then pulled the pose 0.2 m sideways in the first 2 s of driving. Returns
+    (best Pose2D, its fraction of beams within sigma of the map, the nominal pose's fraction)."""
+    beams = []
+    for scan in scans:
+        ang = scan.angles()
+        r = np.asarray(scan.ranges, dtype=float)
+        ok = np.isfinite(r) & (r > scan.range_min) & (r < min(max_range, scan.range_max - 0.05))
+        beams.append(np.stack([sensor_offset[0] + r[ok] * np.cos(ang[ok]),
+                               sensor_offset[1] + r[ok] * np.sin(ang[ok])], axis=1))
+    if not beams:
+        return None, 0.0, 0.0
+    B = np.concatenate(beams, axis=0)
+    if len(B) < 20:
+        return None, 0.0, 0.0
+    offs = np.arange(-xy_range, xy_range + 1e-9, xy_step)
+    gx, gy = np.meshgrid(offs, offs, indexing='ij')
+    gx, gy = gx.ravel() + nominal.x, gy.ravel() + nominal.y
+    best = (-1.0, None, 0.0)
+    nom_score = 0.0
+    for dyaw in np.arange(-yaw_range_deg, yaw_range_deg + 1e-9, yaw_step_deg):
+        yaw = nominal.yaw + math.radians(dyaw)
+        c, s = math.cos(yaw), math.sin(yaw)
+        ex = c * B[:, 0] - s * B[:, 1]
+        ey = s * B[:, 0] + c * B[:, 1]
+        d = prior_map.dist_at(gx[:, None] + ex[None, :], gy[:, None] + ey[None, :])
+        # rank by a smooth score (how close the beams land), so a plateau of poses that all have every
+        # beam within sigma still has one best; report the plain fraction within sigma
+        soft = np.exp(-0.5 * (d / (0.5 * sigma)) ** 2).mean(axis=1)
+        i = int(np.argmax(soft))
+        if soft[i] > best[0]:
+            best = (float(soft[i]), Pose2D(gx[i], gy[i], yaw), float((d[i] < sigma).mean()))
+        if abs(dyaw) < 1e-9:
+            j = int(np.argmin(np.hypot(gx - nominal.x, gy - nominal.y)))
+            nom_score = float((d[j] < sigma).mean())
+    return best[1], best[2], nom_score
+
 
 def start_corner_scores(prior_map, arena_size, scan, inset=0.75, heading='edge', sensor_offset=(0.2, 0.0),
                         sigma=0.12, max_range=4.5, xy=(-0.2, 0.0, 0.2), yaw_deg=(-6.0, -3.0, 0.0, 3.0, 6.0)):

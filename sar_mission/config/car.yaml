@@ -119,6 +119,9 @@ local_driver:
 localizer:
   ros__parameters:
     init_xy_std: 0.10           # start-mark placement uncertainty (m, 1 sigma). 4 Dec: 0.15 -> 0.10
+    start_fit: true             # 6 Dec: while still at the start, place the car where the scans fit the map (within
+                                # 0.45 m of the mark). 4 Dec: the car stood ~0.2 m off the mark every time
+    map_correction: true        # false = ZED odometry only (jumps removed) from the fitted start, no scan matching
     raw_odom_topic: "/zed/zed_node/odom"
     raw_odom_frame: "odom"
     map_frame: "sar_map"
