@@ -116,8 +116,9 @@ python3 tools/offline_sim.py --seeds 0-15 --reverse                 # the challe
 python3 tools/offline_sim.py --seed 2 --reverse --plot run.png --save-run out/   # + answer file and map
 python3 tools/offline_sim.py --course old ...                       # the 20 x 20 m arena
 python3 tools/offline_sim.py --course-file config/course_squash.yaml --map-course-file config/course_squash.yaml \
-    --corner SW --known-map --cards-on-obstacles --lag --car-config config/car.yaml --search-route --seeds 0-3
-                                                                    # squash court, as the car runs it (car.yaml settings)
+    --corner SW --known-map --cards-on-obstacles --lag --car-config config/car.yaml \
+    --car-model config/car_model_1204.json --search-route --seeds 0-3
+                                     # squash court, as the car runs it (car.yaml settings, measured turns and reverse delay)
 ```
 
 Layouts follow the sheet: 12 targets (3 per class) at least 1 m from every zone, 3–5 obstacles with

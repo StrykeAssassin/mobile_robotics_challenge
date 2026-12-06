@@ -21,7 +21,7 @@ from sar_mission.core.geometry import wrap
 
 class SimCar(object):
     def __init__(self, rng, radius=1.65, speed=0.35, wonky=True, dt=0.05, reverse=False,
-                 lag_on=0.0, lag_off=0.0, accel_time=0.0, decel_time=0.0):
+                 lag_on=0.0, lag_off=0.0, accel_time=0.0, decel_time=0.0, lag_rev=None):
         self.rng = rng
         self.R = radius
         self.v_nom = speed
@@ -38,6 +38,8 @@ class SimCar(object):
         self.v_factor = 1.0
         self.lurch_until = -1.0
         self.lag_on, self.lag_off = lag_on, lag_off
+        # reverse from a stop: 0.55 s on the car (manual drive 3 Dec, 11 reverses), quicker than a forward go
+        self.lag_rev = lag_on if lag_rev is None else lag_rev
         self.accel_time, self.decel_time = accel_time, decel_time
         self.cmd_level = 0            # level as last commanded
         self.cmd_since = -1e9         # when it was commanded
@@ -96,7 +98,10 @@ class SimCar(object):
         """Command level -> level the drivetrain acts on: a go takes lag_on, a stop lag_off."""
         if level != self.cmd_level:
             self.cmd_level, self.cmd_since = level, t
-        wait = self.lag_on if level != 0 and self.eff_level == 0 else self.lag_off
+        if level != 0 and self.eff_level == 0:
+            wait = self.lag_rev if level < 0 else self.lag_on
+        else:
+            wait = self.lag_off
         if level != self.eff_level and t - self.cmd_since >= wait:
             self.eff_level = level
         return self.eff_level

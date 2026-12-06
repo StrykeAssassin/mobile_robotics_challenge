@@ -1,0 +1,8 @@
+{
+  "_source": "manual drive 4 Dec 12:06 (car.yaml comments): full lock left 1.08 m, right 0.91 m; ~0.45 m/s on slow. Throttle lag: the simulator's --lag defaults.",
+  "turn_radius": 1.0,
+  "turn_radius_left": 1.08,
+  "turn_radius_right": 0.91,
+  "speed": 0.45,
+  "reverse": true
+}

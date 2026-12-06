@@ -1,0 +1,262 @@
+# Parameters for the REAL car (Jetson, ROS 2 Foxy, ZED2).
+# Every number marked MEASURE comes from the day-1 tests (Phase 1 PDF, assumptions A8-A11);
+# change it here, not in the code.
+
+/**:
+  ros__parameters:
+    # ---- arena: the squash court (TA, 30 Nov: 9.72 x 6.38 m inner wall to wall; 1.5 x 1.5 m corner zones) ----
+    # arena frame: origin SW corner, x east along the 9.72 m wall, y north. If the court is the other
+    # way round on the day, keep x along the LONG wall and pick the start corner to match.
+    arena_size: [9.72, 6.38]    # MEASURE on the day to confirm (x = long side)
+    zone_size: 1.5
+    start_corner: "SW"          # SW / SE / NE / NW: set per run (start_corner:=... on the launch line)
+    start_heading: "edge"       # along the long wall, into the arena; or "diagonal", or degrees (the
+                                # judges give the heading: TA question)
+    start_inset: 0.75           # car at the centre of the 1.5 x 1.5 m start zone
+    # ---- camera on the car: the ONE place for these (depth_scan, board_detector, and
+    # mapping.launch.py, which loads this file before mapping.yaml) ----
+    camera_height: 0.13         # MEASURE: lens centre above the floor
+    floor_mode: "fixed"         # glossy floors: the RANSAC fit locks onto reflections ("fit" = old behaviour)
+    floor_from_imu: true        # fixed plane tilted by the ZED IMU's pitch/roll at each frame. 2 Dec: pitch swung
+                                # -7.9..-4.0 deg (braking, reverse jolt); 44% of the driver's obstacle stops had
+                                # the scan's obstacle >0.6 m closer than anything on the map (floor read as obstacle)
+    camera_pitch_deg: -4.2      # tools/imu_tilt.py --write sets these. NEGATIVE = nose UP
+    camera_roll_deg: 0.0        # POSITIVE = right side DOWN
+    # ---- the car: the ONE place for these (local_driver in the mission, auto_mapper when mapping) ----
+    steering_mode: "three_value"   # MEASURE: "proportional" if the servo turns in proportion to angular.z
+    turn_radius: 1.3               # full-lock turn radius. Manual drive 4 Dec 12:06 (steering as it is now):
+                                   # left 1.08 m, right 0.91 m; 1.3 for both = 20% margin on the wider side.
+                                   # (3 Dec: right 1.4 m, left ~4 m, before the steering was sorted out)
+    turn_radius_left: 0.0          # MEASURE if left/right differ (0 = use turn_radius)
+    turn_radius_right: 0.0
+    lock_angular: 0.15             # inside the manual's left/right bands (+-0.2 is NOT left)
+    slow_linear: 0.3               # 0.1 < x <= 0.6 = slow (W3 manual); the car does ~0.45 m/s on it
+    reverse_allowed: true          # 1 Dec: fixed (car_control sent 95-97, Arduino reverses at <= 93; Arduino
+                                   # skipped the double tap after a 104 forward). See car_side/README.md
+    reverse_time_max: 1.0          # stuck again within reverse_reset m of the last reverse: each reverse
+    reverse_grow: 0.1              # lasts reverse_time + reverse_grow * (n - 1) s, up to reverse_time_max
+                                   # Manual drive 3 Dec 16:07 (11 reverses): the car starts backing 0.55 s
+                                   # after the command; 0.8-1.1 s commands moved it 0.15-0.44 m, 1.5-2.6 s
+                                   # commands 0.4-1.0 m at up to 0.84 m/s (the "too strong" reverses)
+    reverse_after: 4.0             # s blocked before reversing (4 Dec court: at once = constant back-and-forth)
+    reverse_linear: -0.2           # car_control: -0.2 -> throttle 90, -0.3 -> 89 (stronger). Was -0.3
+    rear_need: 0.35                # m clear behind (remembered scans + mapped pieces) before reversing
+    rear_check: 0.4                # m looked ahead while reversing (sim 3 Dec: 0.6/0.8 made it grind forwards)
+    reverse_reset: 1.0             # (sim, lag: 63 -> 82 points, 3 -> 6 of 12 exits, bumps 8.5 -> 7.6)
+    reverse_time: 0.8              # s per reverse: ~0.2-0.4 m. Under ~0.6 s it may not move at all (0.55 s lag)
+    reverse_patience: 2.0          # s a reverse may show no motion before it's given up. The car needs ~1 s
+                                   # to respond (30 Nov bags); set to the measured reverse delay + 0.5 s
+                                   # (tools/response_test.py reverse)
+    # The car starts ~1 s after a go command and rolls 0.4-0.5 m (up to ~1 m) after a stop command
+    # (30 Nov bags, tools/bag_report.py). Wider stop margins (0.8 / 0.9 / 1.5) were tried in the offline
+    # sim with that lag: worse (72 vs 96 points, 2/6 vs 6/6 exits), the car hesitates and boxes itself in.
+    stop_dist: 0.45                # hard stop when the raw front sector is this close (m)
+    min_free: 0.6                  # every arc blocked closer than this = "blocked" (m)
+    min_need: 0.8                  # never drive unless an arc is clear this far (m). 4 Dec: 1.2 -> 0.8 (small court)
+    # ---- topics / frames ----
+    odom_frame: "odom"          # known-map mode: car.launch.py switches these to sar_map, /sar/odom
+    odom_topic: "/zed/zed_node/odom"
+    scan_topic: "/sar/scan"
+    # ---- known-map mode (set on the launch line: prior_map:=... course_file:=...) ----
+    prior_map: ""               # saved course map .yaml (ZED save_map, ply_to_map or compare_maps --merged)
+    course_file: ""             # set by car.launch.py (default config/course_squash.yaml: zone colours, start
+                                # marks, exits, the 10 fixed pieces from the 3 Dec scan). prior_map:=course
+                                # builds the known map from those pieces
+    prior_inflate: 0.0          # m added to every mapped piece. Sim 3 Dec, pieces moved ~0.2 m since the
+                                # scan: 0.4 cut bumps 6 -> 0.5; moved ~0.4 m: trapped the car in 2 of 8 runs
+
+depth_scan:
+  ros__parameters:
+    depth_topic: "/zed/zed_node/depth/depth_registered"
+    camera_info_topic: "/zed/zed_node/depth/camera_info"
+    scan_frame: "zed_left_camera_frame"
+    pixel_step: 4
+    min_height: 0.03            # obstacle threshold above the fitted floor, + 1 cm per metre
+    min_height_per_m: 0.01
+    max_height: 0.8
+    unknown_fraction: 1.0       # >X missing depth close in front -> treat as blocked. 4 Dec: 0.4 -> 1.0 (off): on the
+                                # glossy court floor the near floor often has no depth, and the car saw a wall at 1.2 m
+    unknown_range: 1.2
+    unknown_near_min: 0.4       # the hole check looks at the floor 0.4-1.5 m ahead; keep it above the ZED
+                                # wrapper's depth min_depth (0.3), closer floor never has depth
+    max_rate: 10.0
+
+path_planner:
+  ros__parameters:
+    inflation: 0.15             # = car half-width (measured 4 Dec: 30.5 x 38.5 cm), no margin: the driver keeps 0.25 (0.25 closed the
+                                # gap between the south-wall box and the cone next to it; the driver keeps 0.25)
+    prior_cone_inflate: 0.2     # cones 0.2 m wider on the planner's map only (+0.1 m all round): 4 Dec the
+                                # car got stuck against the middle cone. The localizer keeps their real size.
+    replan_period: 1.0
+    sensor_offset: 0.2          # fallback if TF odom -> scan frame is missing
+
+local_driver:
+  ros__parameters:
+    pieces_in_fence: false         # 4 Dec court test: with the mapped pieces as hard walls, a 0.5 m localizer
+                                   # error boxed the car in next to the box on the south wall (blocked with
+                                   # 3 m clear ahead, back and forth). The camera still sees the pieces;
+                                   # the planner still routes round them on the map.
+    cmd_topic: "/cmd_vel"
+    radius_spread: 0.25            # wonky car: arcs must be clear for radii 25% tighter or wider
+    steer_hold: 0.5                # s between steering changes
+    # steering_mode, turn_radius*, lock_angular, slow_linear, reverse_allowed, reverse_time,
+    # reverse_patience, stop_dist, min_free, min_need: in /** above (shared with the auto mapper)
+    allow_fast: false
+    clearance: 0.25                # car half-width 0.15 + 0.10 (was 0.30: boxed in by the south-wall box)
+    goal_tolerance: 0.2            # the exit zone is only 1.5 m: drive right to its centre
+    final_approach: 2.5            # last 2.5 m to a goal (the exit zone): only that much must be clear,
+    final_need_cap: 0.8            # and at most 0.8 m: creep on to the end wall, the hard stop ends it
+    escape_clearance: 0.18         # boxed in: arcs this close to things are allowed to get out
+    lookahead: 1.2
+    use_fence: true
+    fence_margin: 0.0              # the walls themselves (the camera sees them too)
+    zone_keep_out: true            # never drive into another corner zone while searching (a car fully
+                                   # inside a zone it treats as the exit ends the run)
+    horizon: 2.2                   # small arena: arcs checked 2.2 m ahead (3.0 in the 20 m arena)
+    watchdog: 0.5
+
+localizer:
+  ros__parameters:
+    init_xy_std: 0.10           # start-mark placement uncertainty (m, 1 sigma). 4 Dec: 0.15 -> 0.10
+    raw_odom_topic: "/zed/zed_node/odom"
+    raw_odom_frame: "odom"
+    map_frame: "sar_map"
+    scan_frame: "zed_left_camera_frame"
+    # odometry guard (on by default, also without a map): the ZED pose jumps near walls (1 Dec bags:
+    # a 12.5 deg turn the gyro didn't see, height +1.6 m on a flat floor). A jump = the odometry turns
+    # more than guard_yaw_tol_deg (+15% of the gyro's turn) away from the gyro within guard_window s,
+    # or changes height by more than guard_z_tol. The pose is then dead-reckoned on the gyro, and
+    # /sar/tracking_ok goes False for guard_hold s: the mapper and planner skip scans meanwhile.
+    imu_topic: "/zed/zed_node/imu/data"
+    guard_window: 1.0
+    guard_yaw_tol_deg: 3.0
+    guard_z_tol: 0.10
+    guard_hold: 2.0
+    guard_v_max: 0.6            # m/s: a jump moves the pose faster than the car can drive
+    court_walls: false          # true: with no prior_map, correct drift against the court's four walls
+                                # (sim, wonky car: position error 0.2-0.5 -> 0.03-0.15 m; same score).
+                                # Needs the right start_corner (the start check says)
+    n_particles: 300
+    sigma_hit: 0.12             # m: how close a scan point must be to a mapped obstacle to count
+    z_hit: 0.75                 # the rest is 'unexplained' (cards, moved pieces): rebuilt course
+    max_step: 0.04              # m of correction per update (never looks like a jump)
+    min_explained: 0.35         # hold the correction if less of the scan matches the map
+
+map_diff:
+  ros__parameters:
+    tol: 0.45                   # m from anything mapped before something counts as new (rebuilt course)
+    min_length: 0.1             # card-sized blobs only
+    max_length: 0.75
+    max_width: 0.35
+    min_hits: 3                 # seen in 3 updates (1 s apart) before it's reported
+
+mission_manager:
+  ros__parameters:
+    exit_rule: "stars"          # "stars": nearest exit matching a star on a SAFE card; "sign": old rule
+    route_clearance: 0.8        # known-map mode: route points AND the legs between them kept this far
+                                # from mapped pieces (legs checked since 3 Dec: they ran through cones)
+    use_search_route: true      # 6 Dec: drive the course file's search_route (coverage path, 72 m) when the
+                                # start corner matches its search_route_start; otherwise the loops below
+    skip_radius: 1.0            # a route point is skipped only inside this circle (the car's full lock 0.9-1.1 m);
+                                # with 1.65 the search route's 1.3 m curves had their points thrown away
+    use_search_loop: false      # true = laps of the course file search_loop instead (sim 3 Dec: fewer cards)
+    max_gap_viewpoints: 6
+    route_mode: "auto"          # auto: laps in the small arena ("loops"), lanes + ring in a big one
+    lap_pattern: ["ring", "figure8"]   # laps after the first ring: they alternate the viewing directions
+    ring_inset: 1.3             # squash court: the ring 1.3 m from the walls, its ends 1.9 m radius half
+    ring_corner: 1.9            # circles (1.5 left only 1.69 m: barely the turn radius). Offline sim, 12
+    figure8_radius: 1.9         # layouts with the measured lag: 63 vs 59 points, half the bumps
+    n_lanes: 3                  # big arena only
+    gate_layout: "corners"      # the four 1.5 x 1.5 m corner zones
+    gate_colours: ["yellow", "blue", "green", "red"]   # zone colours SW, SE, NE, NW, from the 1 Dec scan (red and
+                                # blue are DIAGONAL, so the old red-blue-green-yellow was wrong). The course file's
+                                # corner_colours wins when given. Check: back to the glass wall, yellow is back right
+    start_on: "motion"          # clock starts when the car first moves (scoring sheet 3.1)
+    # timers, seconds from the first move (Tmax = 600 s; full time points up to 300 s)
+    lanes_end: 120.0            # first lap
+    ring_end: 450.0             # search ends (7:30) unless all 12 cards are in earlier
+    forced_exit: 500.0          # leave whatever is happening
+    estop: 590.0                # stop the car (it must be in the exit zone by 600 s)
+    exit_via_route: true        # leave along the ring and drive into the zone along its wall
+    exit_approach_dist: 2.0
+    gate_tolerance: 0.3         # "in the zone": within 0.3 m of its centre (the whole car must be inside)
+    gate_half_size: 0.45
+    gate_stop_dist: 1.0         # stopped within 1 m of the zone centre (end wall ahead) for gate_stop_time s
+    gate_stop_time: 6.0         # = in the zone (pose a little off: the hard stop ends it short of the centre)
+    exit_corridor_clear: 0.45   # known map: drive into a zone only along a wall whose corridor is this clear of
+                                # mapped pieces (squash court: the end walls; cones and a box block the long walls).
+                                # Sim, scanned court, 24 runs: right exit 4 -> 8. 0 = off
+    mat_max_offset: 0.5         # ignore a floor-colour sighting this far from the zone's known corner
+    geofence_margin: 0.6
+    mopup_visits: true          # after the laps: drive to cards seen but not read
+    turn_back_on_block: true    # leaving: the way to the exit blocked for wp_block_time -> go round the other way
+    expected_cards: 12          # cards on the course: leave early only when all are confirmed (0 = unknown)
+    good_conf: 0.8              # confirmed cards below this get one more look, if time allows
+    route_inspect: "none"       # small arena: read cards from the laps, no stops ("cheap" / "always" = big arena)
+    cheap_dist: 3.0
+    revisit_dwell: 3.0          # seconds of looking at a revisit before creeping closer
+    creep: 0.5                  # the one fine correction: this much closer (m)
+    visit_extra: 15.0           # a revisit may take its travel time + this
+    mopup_margin: 25.0          # no new revisits this close to ring_end
+
+target_tracker:
+  ros__parameters:
+    use_depth: true
+    depth_topic: "/zed/zed_node/depth/depth_registered"
+    camera_info_topic: "/zed/zed_node/depth/camera_info"
+    use_zed_objects: false      # true = ZED person detection as a backup position source
+    csv_path: "~/sar_run/tracks.csv"      # every track, for debugging
+    # ---- what the judges read (scoring sheet 3.4 and 3.6) ----
+    answer_file: "~/sar_run/answer.csv"   # x,y,class - at most 12 lines, best first, cleared at start
+    answer_header: true
+    answer_frame: "start"       # TA question: "start" = origin where the car starts, x = its heading;
+                                # "zone" = the start zone's outer corner, axes along the walls;
+                                # "arena" = SW corner; "custom" = answer_origin [x, y, yaw_deg] (arena frame)
+    answer_origin: [0.0, 0.0, 0.0]
+    run_dir: "~/sar_run"        # semantic map for the mapping bonus: map.pgm/.yaml, map_targets.json,
+                                # map_semantic.png, saved every map_period s and at the end
+    map_period: 10.0
+    map_topic: "/sar/grid"      # the grid built during the run ("/map" if RTAB-Map runs during the run)
+    accept_conf: 0.7            # a card counts as confirmed from here (and >= min_class_obs readings)
+    min_class_obs: 3
+    expected_cards: 12          # same as mission_manager: duplicates are merged above this count
+    good_conf: 0.8              # same as mission_manager: below this a confirmed card is rechecked once
+    recheck: true
+
+exit_detector:
+  ros__parameters:
+    use_camera: false           # 2 Dec: true read the squash court's red floor lines and the red tape round the
+                                # cones as red exit zones (86 "red" votes in one run; picked red with no star) and
+                                # costs CPU. The zone colours come from the course file; stars still arrive from
+                                # board_detector. true = old behaviour (colour mats/sign from the camera)
+    rgb_topic: "/zed/zed_node/rgb/image_rect_color"
+    sign_from_blobs: true       # until YOLO knows the exit sign
+    s_min: 115                  # calibrate on site (lock ZED white balance + exposure first)
+    v_min: 60
+    publish_debug: false
+
+board_detector:
+  ros__parameters:
+    rgb_topic: "/zed/zed_node/rgb/image_rect_color"
+    use_matcher: true           # reference-photo matching
+    use_recognizer: true        # core/card_recognizer.py (templates, works to ~50 px); false = ORB only
+    card_refs: ""               # "" = the package's cards/ folder; or your own folder of card photos
+    match_min_px: 40            # card box height before matching is tried
+    min_score: 0.60             # template fit needed to accept a card (raise if you see wrong classes)
+    matcher_full_frame: true    # no YOLO model yet: the recognizer searches whole frames
+    matcher_rate: 2.0
+    look_at_targets: true       # also classify known-but-unconfirmed cards projected into the image
+    look_rate: 2.0
+    look_max: 2                 # regions searched per frame and per source (each ~0.1-0.3 s on the Jetson CPU)
+    depth_proposals: true       # search where the depth image shows something standing on the floor
+    depth_topic: "/zed/zed_node/depth/depth_registered"
+    depth_info_topic: "/zed/zed_node/depth/camera_info"
+    card_height: 0.42           # MEASURE: card board height (m)
+    rgb_info_topic: "/zed/zed_node/rgb/camera_info"
+    model_path: "~/sar_models/detector.onnx"
+    classifier_path: "~/sar_models/classifier.onnx"
+    class_names: ["card", "star", "cone", "box"]
+    imgsz: 1280
+    conf_threshold: 0.35
+    classify_min_px: 70
+    max_rate: 8.0

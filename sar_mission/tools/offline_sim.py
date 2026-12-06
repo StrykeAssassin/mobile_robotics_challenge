@@ -299,11 +299,11 @@ def run(seed, args, verbose=False):
     if loc is not None:
         loc.start(odom)
     md_tracker = MapDiffTracker()
-    lag = dict(lag_on=0.95, lag_off=0.4, accel_time=0.5, decel_time=0.8) if args.lag else {}
+    lag = dict(lag_on=0.95, lag_off=0.4, accel_time=0.5, decel_time=0.8, lag_rev=0.55) if args.lag else {}
     cm = getattr(args, 'car', None) or {}
     if cm:   # measured on the car (tools/manual_drive_report.py --json)
         lag = dict(lag_on=cm.get('lag_on', 0.95), lag_off=cm.get('lag_off', 0.4), accel_time=0.5,
-                   decel_time=cm.get('decel_time', 0.8))
+                   decel_time=cm.get('decel_time', 0.8), lag_rev=cm.get('lag_rev', 0.55))
     car = SimCar(rng, args.turn_radius, args.speed, wonky=args.wonky, reverse=args.reverse, **lag)
     if cm.get('turn_radius_left') and cm.get('turn_radius_right'):
         car.R_left, car.R_right = cm['turn_radius_left'], cm['turn_radius_right']
