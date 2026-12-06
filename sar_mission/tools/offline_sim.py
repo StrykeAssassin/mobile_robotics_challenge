@@ -192,6 +192,9 @@ def run(seed, args, verbose=False):
             clr = 0.25 if loop else args.route_clearance
             lanes = clean_route(prior, ar.first, clr, dims, segments=not args.points_only)
             ring_builder = lambda xy, hd: clean_route(prior, ar.ring(xy, hd), clr, dims, segments=not args.points_only)
+            sr = (args.course_data or {}).get('search_route') if args.search_route else None
+            if sr:   # as mission_manager with use_search_route: the coverage path, then mop-up
+                lanes, ring_builder = list(sr['points']), (lambda xy, hd: [])
             exit_lap = ar.exit_lap
             exit_turn = ar.turnaround
         else:
@@ -221,6 +224,9 @@ def run(seed, args, verbose=False):
                    skip_unreachable=not args.keep_lap_points,
                    gate_stop_dist=args.gate_stop,
                    exit_via_route=not args.direct_exit) if small else {}
+    if small and args.search_route and (args.course_data or {}).get('search_route'):
+        timers['lanes_end'] = timers['ring_end']
+        gate_kw['turn_radius'] = args.skip_radius
     if args.mission == 'new':
         mp = MissionParams(expected_cards=args.boards, route_inspect=args.route_inspect, **dict(timers, **gate_kw))
     else:     # the mission before the 12-card changes: stops for every card, leaves after 4 classes
@@ -677,6 +683,8 @@ def main():
                     help='known map from this course file, driving on --course-file (pieces moved)')
     ap.add_argument('--loop-pattern', default='ring', help='laps on the search loop: ring, or ring,figure8')
     ap.add_argument('--no-pieces-in-fence', action='store_true', help='driver fence without the mapped pieces')
+    ap.add_argument('--search-route', action='store_true', help='drive the course file search_route (6 Dec coverage path)')
+    ap.add_argument('--skip-radius', type=float, default=1.0, help='with --search-route: skip points only inside this circle')
     ap.add_argument('--search-loop', action='store_true',
                     help='laps of the course file search_loop instead of ring/figure-8 (3 Dec: fewer cards found)')
     ap.add_argument('--no-search-loop', action='store_true', help='(default now; kept for old command lines)')

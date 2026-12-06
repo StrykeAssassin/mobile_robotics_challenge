@@ -48,8 +48,13 @@ def load_course(path):
     if sl:   # the search loop fitted between the obstacles: (x_low, y_low, x_high, y_high), corner radius
         loop = {'bounds': (float(sl['x0']), float(sl['y0']), float(sl['x1']), float(sl['y1'])),
                 'corner_radius': float(sl.get('corner_radius', 1.75))}
+    route = None
+    if info.get('search_route'):   # the search path (arena frame), designed for one start corner
+        route = {'points': [(float(p[0]), float(p[1])) for p in info['search_route']],
+                 'start': str(info.get('search_route_start', 'SW')).upper()}
     return {'arena_size': size, 'starts': starts, 'exits': exits, 'corner_colours': corners,
-            'obstacles': obstacles, 'check_points': info.get('check_points') or [], 'search_loop': loop}
+            'obstacles': obstacles, 'check_points': info.get('check_points') or [], 'search_loop': loop,
+            'search_route': route}
 
 
 def corner_for(name, course):

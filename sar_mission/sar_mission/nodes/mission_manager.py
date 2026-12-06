@@ -39,7 +39,29 @@ class MissionManager(Node):
         if mode == 'auto':
             mode = 'loops' if max(self.arena.size_x, self.arena.size_y) <= 12.0 else 'lanes'
         course = U.course_from_params(self)
-        if mode == 'loops':
+        self.search_route = False
+        sr = course.get('search_route') if course else None
+        if sr and prior is not None and bool(U.param(self, 'use_search_route', True)):
+            corner = str(U.param(self, 'start_corner', 'SW')).upper()
+            if corner == sr['start']:
+                mode = 'search_route'
+            else:
+                self.get_logger().warn('the course file search_route is for a %s start, not %s: using the loops'
+                                       % (sr['start'], corner))
+        if mode == 'search_route':
+            # the coverage path from the course file (6 Dec): one route for the whole search, then
+            # mop-up visits to cards seen but not read. The ring/figure-8 below, cleaned round the
+            # squash-court pieces, turned into a jagged path passing 2 cm from cones.
+            self.search_route = True
+            lanes = list(sr['points'])
+            ring = lambda xy, hd: []
+            ar = W.ArenaRoutes(self.arena, self.arena.start, pattern=['ring'],
+                               inset=float(U.param(self, 'ring_inset', 1.3)),
+                               corner_cut=float(U.param(self, 'ring_corner', 1.9)))
+            exit_lap, exit_turn = ar.exit_lap, ar.turnaround
+            self.get_logger().info('search route from the course file: %d points, %.0f m'
+                                   % (len(lanes), W.route_length(lanes)))
+        elif mode == 'loops':
             # the 10 x 7 m arena: laps (ring, then the pattern), see core/waypoints.ArenaRoutes
             loop = course.get('search_loop') if (course and prior is not None and U.param(self, 'use_search_loop', False)) else None
             if loop:
@@ -100,6 +122,11 @@ class MissionManager(Node):
         defaults = MissionParams()
         kw = dict((n, type(getattr(defaults, n))(U.param(self, n, getattr(defaults, n)))) for n in names)
         kw['start_on'] = U.param(self, 'start_on', 'motion')
+        # route points are skipped only when the car really can't reach them (inside its full-lock
+        # circle); the search route's curves are at the 1.3 m planning radius, so 1.0 m here
+        kw['turn_radius'] = float(U.param(self, 'skip_radius', U.param(self, 'turn_radius', 1.65)))
+        if self.search_route:
+            kw['lanes_end'] = kw['ring_end']        # the route is the whole search: don't cut it at lanes_end
         self.grid = None
         corridor = (lambda x, y: prior.clearance(x, y)) if prior is not None else None
         self.logic = MissionLogic(MissionParams(**kw), self.arena, lanes, ring, gates, clear_fn=self._clear,
