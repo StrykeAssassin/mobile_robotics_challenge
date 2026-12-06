@@ -28,7 +28,7 @@ import time
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, TimerAction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, SetEnvironmentVariable, TimerAction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
@@ -54,7 +54,10 @@ def generate_launch_description():
     # the mapper runs on the localizer's guarded odometry (ZED tracking jumps removed)
     guarded = over + [{'odom_topic': '/sar/odom', 'odom_frame': 'sar_map'}]
     stamp = time.strftime('%m%d_%H%M%S')   # a new bag folder every run: ros2 bag refuses an existing one
-    actions = [
+    # numpy's OpenBLAS starts a thread per core and spins them on every small matrix op: 4 Dec on the
+    # Jetson, depth_scan used 155% CPU for ~5 scans/s; one thread each brought it to 55% and the scan to 6/s
+    single_thread = [SetEnvironmentVariable(n, '1') for n in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS')]
+    actions = single_thread + [
         DeclareLaunchArgument('start_corner', default_value='SW'),
         # cw: the car faces along the wall going clockwise (SW mark: facing north along the west wall),
         # because the loop goes clockwise (all right turns). edge: the old way (along the long wall)

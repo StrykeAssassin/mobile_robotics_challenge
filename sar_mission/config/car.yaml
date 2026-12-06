@@ -113,7 +113,8 @@ local_driver:
     zone_keep_out: true            # never drive into another corner zone while searching (a car fully
                                    # inside a zone it treats as the exit ends the run)
     horizon: 2.2                   # small arena: arcs checked 2.2 m ahead (3.0 in the 20 m arena)
-    watchdog: 0.5
+    watchdog: 0.8                  # s without odom or scan before the driver stops. 4 Dec: scan gaps of 0.7-1.1 s
+                                   # stopped the car often; 0.8 s at ~0.45 m/s is 0.36 m, inside stop_dist 0.45
 
 localizer:
   ros__parameters:
