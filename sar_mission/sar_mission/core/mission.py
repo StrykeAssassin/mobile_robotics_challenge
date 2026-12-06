@@ -42,6 +42,9 @@ class MissionParams(object):
         self.wp_block_time = 20.0
         self.turn_radius = 1.65          # skip route points the car can't reach without a loop
         self.skip_unreachable = True     # (laps in the small arena: False, skipping cuts corners)
+        # no star colour known when it is time to leave: 'start' = drive back to the start zone,
+        # 'nearest' = the nearest exit zone (before 6 Dec)
+        self.no_colour_exit = 'start'
         self.inspect_max_dist = 5.0
         self.inspect_cap = 35.0
         self.inspect_budget = 420.0
@@ -104,8 +107,9 @@ class MissionLogic(object):
         near = min(self.gates_arena.items(), key=lambda kv: math.hypot(kv[1][0] - sx, kv[1][1] - sy)) \
             if self.gates_arena else None
         self.start_gate = near[0] if near and math.hypot(near[1][0] - sx, near[1][1] - sy) < 1.5 else None
+        self.start_xy_arena = (sx, sy)
         if self.start_gate:
-            self.gates_arena.pop(self.start_gate)
+            self.start_xy_arena = self.gates_arena.pop(self.start_gate)
         # clear_fn(x, y, radius, ignore_xy) -> bool, from the live grid: avoids sending the car into
         # clutter it can't turn its way out of (no reverse). None = assume clear.
         self.clear_fn = clear_fn
@@ -578,6 +582,11 @@ class MissionLogic(object):
             colour = self.exit_colour
             gx, gy = self._gate_xy(colour, mats)[0]
             how = 'NO COLOUR KNOWN, keeping the gate picked before'
+        elif self.p.no_colour_exit == 'start':
+            # no star colour found: back to the start zone
+            colour = 'start' if not self.start_gate else self.start_gate
+            gx, gy = self.arena.to_odom(*self.start_xy_arena)
+            how = 'NO COLOUR KNOWN, back to the start zone'
         else:
             # no colour at all: nearest gate, so we at least leave the arena
             best = None

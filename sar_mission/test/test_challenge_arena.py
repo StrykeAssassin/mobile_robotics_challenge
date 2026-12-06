@@ -83,11 +83,31 @@ def test_mission_never_exits_through_the_start_zone():
     a = arena()
     gates = W.default_gates(a)
     assert gates['red'] == (0.75, 0.75)
-    m = MissionLogic(MissionParams(), a, [(3.0, 1.0)], lambda xy, hd: [(3.0, 1.0)], gates)
+    m = MissionLogic(MissionParams(no_colour_exit='nearest'), a, [(3.0, 1.0)], lambda xy, hd: [(3.0, 1.0)], gates)
     assert 'red' not in m.gates_arena and m.start_gate == 'red'
     m.update(0.0, a.start)
     m._start_exit(1.0, a.start, {'allowed': ['red']}, {}, 'test')
     assert m.exit_colour != 'red'
+
+
+def test_exit_by_star_colour_else_back_to_start():
+    a = arena()
+    gates = W.default_gates(a)
+    lap = lambda xy, hd: [(3.0, 1.0)]
+    # a star colour found: the nearest exit of that colour
+    m = MissionLogic(MissionParams(), a, [(3.0, 1.0)], lap, gates)
+    m.update(0.0, a.start)
+    m._start_exit(1.0, a.start, {'allowed': ['green']}, {}, 'test')
+    assert m.exit_colour == 'green'
+    assert math.hypot(m.exit_target[0] - a.to_odom(*gates['green'])[0],
+                      m.exit_target[1] - a.to_odom(*gates['green'])[1]) < 1e-6
+    # none found (or only the start zone's colour): back to the start zone
+    for allowed in ([], ['red']):
+        m = MissionLogic(MissionParams(), a, [(3.0, 1.0)], lap, gates)
+        m.update(0.0, a.start)
+        m._start_exit(1.0, a.start, {'allowed': allowed}, {}, 'test')
+        sx, sy = a.to_odom(*gates['red'])
+        assert m.exit_colour == 'red' and math.hypot(m.exit_target[0] - sx, m.exit_target[1] - sy) < 1e-6
 
 
 def test_start_found_after_launch_moves_the_start_zone():

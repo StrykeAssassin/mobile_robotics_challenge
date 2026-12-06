@@ -153,7 +153,7 @@ class MissionManager(Node):
                  'gate_half_size', 'min_targets_for_shortcut', 'jump_threshold', 'jump_speed', 'wp_block_time',
                  'expected_cards', 'good_conf', 'route_inspect', 'cheap_dist', 'revisit_dwell', 'creep',
                  'visit_extra', 'mopup_margin', 'geofence_margin', 'exit_approach_dist', 'mopup_visits', 'mat_max_offset', 'turn_back_on_block', 'gate_stop_dist', 'gate_stop_time', 'exit_corridor_clear',
-                 'exit_via_route']
+                 'exit_via_route', 'no_colour_exit']
         defaults = MissionParams()
         kw = dict((n, type(getattr(defaults, n))(U.param(self, n, getattr(defaults, n)))) for n in names)
         kw['start_on'] = U.param(self, 'start_on', 'motion')

@@ -43,11 +43,20 @@ def test_timers_and_exit():
 
 
 def test_forced_exit_without_colour_goes_to_nearest_gate():
-    m, arena = make(MissionParams(start_on='immediate', jump_threshold=100.0))
+    m, arena = make(MissionParams(start_on='immediate', jump_threshold=100.0, no_colour_exit='nearest'))
     m.update(0.0, Pose2D(0, 0, 0))
     m.update(1021.0, Pose2D(7.0, 9.0, 0))        # arena (8.5, 10.5): SW (the start) is nearest,
     assert m.state == EXIT                       # but the exit is another corner: NW
     assert m.exit_target == arena.to_odom(1.5, 18.5)
+
+
+def test_forced_exit_without_colour_goes_back_to_start():
+    m, arena = make(MissionParams(start_on='immediate', jump_threshold=100.0))
+    m.update(0.0, Pose2D(0, 0, 0))
+    m.update(1021.0, Pose2D(7.0, 9.0, 0))
+    assert m.state == EXIT
+    sx, sy = arena.to_odom(*m.start_xy_arena)
+    assert math.hypot(m.exit_target[0] - sx, m.exit_target[1] - sy) < 1e-6
 
 
 def test_inspect_detour_and_resume():

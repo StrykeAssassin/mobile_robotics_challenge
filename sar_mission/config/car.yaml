@@ -157,6 +157,7 @@ map_diff:
 mission_manager:
   ros__parameters:
     exit_rule: "stars"          # "stars": nearest exit matching a star on a SAFE card; "sign": old rule
+    no_colour_exit: "start"     # no star colour found by the time to leave: back to the start zone ("nearest" = nearest exit)
     route_clearance: 0.8        # known-map mode: route points AND the legs between them kept this far
                                 # from mapped pieces (legs checked since 3 Dec: they ran through cones)
     use_search_route: true      # 6 Dec: drive the course file's coverage route for the start corner
