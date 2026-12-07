@@ -25,4 +25,10 @@ echo
 mkdir -p ~/run_logs
 LOG=~/run_logs/run_$(date +%m%d_%H%M%S)_$C.log
 echo "Log: $LOG"
-ros2 launch sar_mission car.launch.py prior_map:=course launch_zed:=true start_corner:="$C" "$@" 2>&1 | tee "$LOG"
+# Ctrl+C stops the launch, not this script: the report below still runs (a trap handler, not an ignore:
+# an ignored SIGINT would be inherited by ros2 launch, and Ctrl+C would no longer stop it)
+trap 'echo' INT
+ros2 launch sar_mission car.launch.py prior_map:=course launch_zed:=true start_corner:="$C" "$@" 2>&1 | tee -i "$LOG"
+trap - INT
+# 8 Dec: load vs quality of this run, and a row in ~/run_logs/runs_summary.csv (tools/run_report.py)
+python3 "$(dirname "$0")/run_report.py" 2>&1 | tee -a "$LOG"

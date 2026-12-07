@@ -17,6 +17,7 @@ setup(
         (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
         (os.path.join('share', package_name, 'worlds'), glob('worlds/*.world') + glob('worlds/*.json')),
         (os.path.join('share', package_name, 'rviz'), glob('rviz/*.rviz')),
+        (os.path.join('share', package_name, 'tools'), ['tools/jetson_monitor.py', 'tools/run_report.py']),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -42,6 +43,7 @@ setup(
             'save_map = sar_mission.nodes.save_map:main',
             'localizer = sar_mission.nodes.localizer:main',
             'map_diff = sar_mission.nodes.map_diff:main',
+            'run_recorder = sar_mission.nodes.run_recorder:main',
         ],
     },
 )

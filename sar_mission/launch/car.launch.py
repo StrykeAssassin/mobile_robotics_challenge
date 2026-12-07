@@ -110,17 +110,65 @@ def _nodes(context):
     return nodes
 
 
+_RUN = {}
+
+
+def _run_name(context):
+    """mission_<MMDD_HHMMSS> or manual_<...>: the bag folder, and the run's folder in ~/run_logs."""
+    if 'name' not in _RUN:
+        manual = LaunchConfiguration('manual').perform(context).lower() in ('true', '1', 'yes')
+        _RUN['name'] = ('manual_' if manual else 'mission_') + time.strftime('%m%d_%H%M%S')
+    return _RUN['name']
+
+
 def _bag(context):
     if LaunchConfiguration('bag').perform(context).lower() not in ('true', '1', 'yes'):
         return []
-    manual = LaunchConfiguration('manual').perform(context).lower() in ('true', '1', 'yes')
     # a new folder every run (ros2 bag refuses an existing one): ~/bags/mission_<MMDD_HHMMSS>
     # bag_qos.yaml: record /sar/scan best effort, as it is published (2 Dec: 0 scans recorded)
-    name = ('manual_' if manual else 'mission_') + time.strftime('%m%d_%H%M%S')
+    name = _run_name(context)
     return [ExecuteProcess(cmd=['ros2', 'bag', 'record', '-o', os.path.expanduser('~/bags/' + name),
                                 '--qos-profile-overrides-path',
                                 os.path.join(get_package_share_directory('sar_mission'), 'config', 'bag_qos.yaml')]
                            + BAG_TOPICS, output='both')]
+
+
+def _extras(context):
+    """8 Dec: the run's folder ~/run_logs/<run name>/ with the settings it ran with, the Jetson load every
+    second (tools/jetson_monitor.py) and a colour + depth frame every frames_period s (run_recorder),
+    so later runs can be compared and the camera side tuned offline. tools/run_report.py sums it up."""
+    import shutil
+    import subprocess
+    run_dir = os.path.expanduser(os.path.join('~/run_logs', _run_name(context)))
+    sdir = os.path.join(run_dir, 'settings')
+    os.makedirs(sdir, exist_ok=True)
+    share = get_package_share_directory('sar_mission')
+    for f in ('car.yaml', 'zed_override.yaml', 'course_squash.yaml'):
+        try:
+            shutil.copy2(os.path.join(share, 'config', f), sdir)
+        except OSError:
+            pass
+    with open(os.path.join(sdir, 'launch_args.txt'), 'w') as f:
+        for k in ('start_corner', 'detector', 'mission', 'manual', 'prior_map', 'course_file', 'bag', 'monitor',
+                  'frames', 'frames_period', 'launch_zed'):
+            f.write('%s: %s\n' % (k, LaunchConfiguration(k).perform(context)))
+    repo = os.path.expanduser('~/mobile_robotics_challenge')
+    try:
+        g = subprocess.run(['bash', '-c', 'cd %s && git log -1 --format="%%h %%s" && git status --short' % repo],
+                           capture_output=True, text=True, timeout=5).stdout
+        open(os.path.join(sdir, 'git.txt'), 'w').write(g)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    out = []
+    if LaunchConfiguration('monitor').perform(context).lower() in ('true', '1', 'yes'):
+        out.append(ExecuteProcess(cmd=['python3', os.path.join(share, 'tools', 'jetson_monitor.py'), '--out', run_dir],
+                                  output='log', sigterm_timeout='5', sigkill_timeout='5'))
+    if LaunchConfiguration('frames').perform(context).lower() in ('true', '1', 'yes'):
+        out.append(Node(package='sar_mission', executable='run_recorder', output='both',
+                        parameters=[{'out_dir': os.path.join(run_dir, 'frames'),
+                                     'period': float(LaunchConfiguration('frames_period').perform(context))}]))
+    print('[car.launch] run folder: %s' % run_dir)
+    return out
 
 
 def generate_launch_description():
@@ -140,10 +188,16 @@ def generate_launch_description():
                               description='remove ZED tracking jumps (localizer node); false = raw ZED odometry'),
         DeclareLaunchArgument('test_mode', default_value='false', description='short run: car stops 90 s after it first moves'),
         DeclareLaunchArgument('bag', default_value='true', description='record a small rosbag of the run'),
+        DeclareLaunchArgument('monitor', default_value='true',
+                              description='log the Jetson load every second to ~/run_logs/<run>/jetson.csv'),
+        DeclareLaunchArgument('frames', default_value='true',
+                              description='save a colour + depth frame every frames_period s to ~/run_logs/<run>/frames'),
+        DeclareLaunchArgument('frames_period', default_value='1.0'),
         DeclareLaunchArgument('manual', default_value='false',
                               description='hand-driving run: no planner/driver/mission; bag ~/bags/manual_<stamp>'),
         OpaqueFunction(function=_nodes),
         OpaqueFunction(function=_bag),
+        OpaqueFunction(function=_extras),
     ]
     try:
         zed = get_package_share_directory('zed_wrapper')
