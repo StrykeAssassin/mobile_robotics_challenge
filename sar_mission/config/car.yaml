@@ -121,6 +121,10 @@ local_driver:
 
 localizer:
   ros__parameters:
+    zone_landmarks: true        # 8 Dec: the corner zones' tape squares seen by exit_detector correct the pose
+                                # (core/zone_landmarks.py). false = scans only, as before
+    zone_colours: ["yellow", "blue", "green"]   # same as exit_detector's
+    zone_size: 1.5              # m, the tape squares round the course file's exits
     init_xy_std: 0.10           # start-mark placement uncertainty (m, 1 sigma). 4 Dec: 0.15 -> 0.10
     start_fit: true             # 6 Dec: while still at the start, place the car where the scans fit the map (within
                                 # start_fit_range of the mark). 4 Dec: the car stood ~0.2 m off the mark every time
@@ -240,6 +244,10 @@ target_tracker:
 
 exit_detector:
   ros__parameters:
+    zone_points: true           # 8 Dec: the camera finds the corner zones' tape (floor pixels of zone_colours) for the
+                                # localizer's zone landmarks only: no exit votes, no mats map (use_camera below)
+    zone_colours: ["yellow", "blue", "green"]   # not red: the court's floor lines and the cones' tape are red too
+    base_frame: "base_link"     # frame of the ZED odometry's car pose (its child_frame_id)
     use_camera: false           # 2 Dec: true read the squash court's red floor lines and the red tape round the
                                 # cones as red exit zones (86 "red" votes in one run; picked red with no star) and
                                 # costs CPU. The zone colours come from the course file; stars still arrive from

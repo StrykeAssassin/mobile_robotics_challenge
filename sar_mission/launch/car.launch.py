@@ -47,7 +47,7 @@ BAG_TOPICS = ['/zed/zed_node/odom', '/zed/zed_node/imu/data', '/tf', '/tf_static
               '/sar/grid', '/sar/path', '/sar/route', '/sar/state', '/sar/driver_status', '/sar/targets',
               '/sar/detections', '/sar/exit', '/cmd_vel', '/sar/odom', '/sar/tracking_ok', '/sar/loc_status',
               '/micro_ros_arduino_subscriber',     # steering*1000 + throttle actually sent to the car
-              '/joy', '/sar/start_corner']        # 7 Dec: was O pressed when car_control stopped driving?
+              '/joy', '/sar/start_corner', '/sar/mat_points']        # 7 Dec: was O pressed when car_control stopped driving?
 
 
 def _corner(name, course):

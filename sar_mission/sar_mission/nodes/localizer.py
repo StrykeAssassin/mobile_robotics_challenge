@@ -18,10 +18,12 @@ the stack has to know a map exists.
 The particle filter is core/localizer.py. It holds the correction (dead reckoning on the ZED) while
 the scan doesn't match the map well, e.g. right after a big change in the course.
 """
+from collections import deque
 import json
 import math
 
 from geometry_msgs.msg import TransformStamped
+import numpy as np
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from sensor_msgs.msg import Imu, LaserScan
@@ -34,6 +36,7 @@ from ..core.localizer import (LocalizerParams, MapLocalizer, compose, find_start
 from ..core.scan_utils import Scan
 from ..core.stamps import ClockStep
 from ..core.tracking_check import OdomGuard, TrackingCheck, expected_wall_side, wall_side
+from ..core.zone_landmarks import ZoneOutlines
 from . import ros_utils as U
 
 
@@ -66,6 +69,17 @@ class Localizer(Node):
         self.corner_scores = []
         course = U.course_from_params(self)
         self.corner_colour = dict((course or {}).get('corner_colours') or {})
+        # 8 Dec: the corner zones' tape squares, seen by exit_detector (/sar/mat_points), as landmarks
+        self.zone_landmarks = bool(U.param(self, 'zone_landmarks', False))
+        zone_colours = set(str(c).lower() for c in U.param(self, 'zone_colours', ['yellow', 'blue', 'green']))
+        self.zones = ZoneOutlines.from_exits((course or {}).get('exits') or {},
+                                             size=float(U.param(self, 'zone_size', 1.5)), colours=zone_colours)
+        self.zone_kw = dict(sigma=float(U.param(self, 'zone_sigma', 0.08)),
+                            gate=float(U.param(self, 'zone_gate', 0.6)),
+                            min_points=int(U.param(self, 'zone_min_points', 15)),
+                            min_on=float(U.param(self, 'zone_min_on', 0.5)))
+        self.raw_hist = deque(maxlen=60)          # (stamp, raw pose): ~4 s of ZED odometry
+        self.zone_logged = {}
         names = ['n_particles', 'init_xy_std', 'sigma_hit', 'z_hit', 'max_range', 'beam_step', 'temperature',
                  'max_step', 'max_spread', 'min_explained', 'jump_threshold', 'jump_speed']
         d = LocalizerParams()
@@ -125,6 +139,9 @@ class Localizer(Node):
         self.create_subscription(Odometry, U.param(self, 'raw_odom_topic', '/zed/zed_node/odom'),
                                  self.on_odom, U.SENSOR_QOS)
         self.create_subscription(LaserScan, U.param(self, 'scan_topic', '/sar/scan'), self.on_scan, U.SENSOR_QOS)
+        if self.zone_landmarks and self.enabled:
+            self.create_subscription(String, '/sar/mat_points', self.on_mat_points, U.RELIABLE_QOS)
+            self.get_logger().info('zone landmarks on: %s' % ', '.join(sorted(self.zones.zones)))
         self.create_timer(1.0, self.publish_status)
         self.get_logger().info('localizer ready (start %s)' % self.arena.start)
 
@@ -153,6 +170,7 @@ class Localizer(Node):
                 self.was_ok = ok
             self.ok_pub.publish(Bool(data=ok))
         self.raw = raw
+        self.raw_hist.append((msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec, raw))
         if self.enabled:
             self.loc.predict(raw, msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec)
             pose = self.loc.corrected(raw)
@@ -181,6 +199,37 @@ class Localizer(Node):
         tf.transform.rotation.x, tf.transform.rotation.y = qx, qy
         tf.transform.rotation.z, tf.transform.rotation.w = qz, qw
         self.tf_pub.sendTransform(tf)
+
+    def on_mat_points(self, msg):
+        """Floor points of the zone colours (car frame, at their stamp) -> particle weights + correction."""
+        d = U.json_from(msg)
+        if not d or not d.get('points') or self.raw is None or not self.raw_hist or not self.map_correction:
+            return
+        if self.raw_zed is None or math.hypot(self.raw_zed.x, self.raw_zed.y) < 0.05:
+            return                                # still on the start mark: the mark is trusted
+        if self.guard is not None and self.guard.bad:
+            return                                # the ZED pose is jumping: don't place landmarks with it
+        # the points were seen at d['stamp']; the car has moved since: bring them into the car frame now
+        t = float(d.get('stamp', 0.0))
+        then = min(self.raw_hist, key=lambda e: abs(e[0] - t))
+        if abs(then[0] - t) > 0.5:
+            return
+        rel = relative(self.raw, then[1])         # the car then, seen from the car now
+        c, s = math.cos(rel.yaw), math.sin(rel.yaw)
+        obs = {}
+        for colour, pts in d['points'].items():
+            q = np.asarray(pts, dtype=float).reshape(-1, 2)
+            if len(q):
+                obs[colour] = np.stack([rel.x + c * q[:, 0] - s * q[:, 1], rel.y + s * q[:, 0] + c * q[:, 1]], 1)
+        used = self.loc.correct_zones(self.raw, obs, self.zones, **self.zone_kw)
+        now = U.now_sec(self)
+        for colour, (n, on) in used.items():
+            if now - self.zone_logged.get(colour, -1e9) > 5.0:
+                self.zone_logged[colour] = now
+                est = self.loc.estimate()
+                self.get_logger().info('zone landmark: %s tape in view (%d points, %.0f%% on the outline), '
+                                       'pose now (%.2f, %.2f) %+.0f deg'
+                                       % (colour, n, 100 * on, est.x, est.y, math.degrees(est.yaw)))
 
     def on_scan(self, msg):
         self.check_start(msg)

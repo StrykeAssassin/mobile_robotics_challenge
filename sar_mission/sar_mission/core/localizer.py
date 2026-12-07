@@ -197,6 +197,49 @@ class MapLocalizer(object):
                        'corr_yaw_deg': round(math.degrees(self.C.yaw), 2)}
         return good
 
+    def correct_zones(self, raw, obs, outlines, sigma=0.08, gate=0.6, min_points=15, min_on=0.5,
+                      max_points=60):
+        """Weight the particles by floor points of corner-zone colours (core/zone_landmarks.py).
+
+        obs: colour -> (M, 2) points in the car frame at raw odom pose `raw`. outlines: ZoneOutlines.
+        Returns {colour: (points used, fraction on the outline)} for the colours used ({} = none)."""
+        from .zone_landmarks import to_arena, usable_points
+        if self.P is None:
+            return {}
+        p = self.p
+        est = self.estimate()
+        some = self.P[::max(1, len(self.P) // 60)]            # likely poses, to judge if it is tape at all
+        logl = np.zeros(len(self.P))
+        used = {}
+        for colour, pts in obs.items():
+            pts = np.asarray(pts, dtype=float).reshape(-1, 2)
+            keep, on = usable_points(outlines, colour, pts, (est.x, est.y, est.yaw), poses=some, gate=gate,
+                                     min_points=min_points, min_on=min_on)
+            if keep is None:
+                continue
+            if len(keep) > max_points:
+                keep = keep[np.linspace(0, len(keep) - 1, max_points).astype(int)]
+            X, Y = to_arena(self.P, keep)                       # (N, M)
+            d = np.minimum(outlines.dist(colour, X, Y), gate)   # a point off the tape costs at most `gate`
+            lik = p.z_hit * np.exp(-0.5 * (d / sigma) ** 2) + (1.0 - p.z_hit) / p.max_range
+            logl += np.log(np.maximum(lik, 1e-12)).sum(axis=1) / p.temperature
+            used[colour] = (len(keep), round(on, 2))
+        if not used:
+            return {}
+        with np.errstate(divide='ignore'):
+            logw = logl + np.log(np.maximum(self.w, 1e-300))
+        logw = np.nan_to_num(logw, nan=-1e9, neginf=-1e9)
+        logw -= logw.max()
+        w = np.exp(logw)
+        self.w = w / w.sum()
+        if 1.0 / np.sum(self.w * self.w) < p.resample_neff * len(self.w):
+            self._resample()
+        est = self.estimate()
+        if self.spread() < p.max_spread:
+            self._move_correction(raw, est)
+        self.status['zones'] = dict((c, list(v)) for c, v in used.items())
+        return used
+
     def _resample(self):
         n = len(self.w)
         positions = (self.rng.rand() + np.arange(n)) / n
