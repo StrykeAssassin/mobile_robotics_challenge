@@ -15,6 +15,7 @@ setup(
         (os.path.join('share', package_name, 'cards'), glob('cards/*.png') + glob('cards/*.jpg')),
         (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
         (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
+        (os.path.join('share', package_name, 'config', 'zed_profiles'), glob('config/zed_profiles/*.yaml')),
         (os.path.join('share', package_name, 'worlds'), glob('worlds/*.world') + glob('worlds/*.json')),
         (os.path.join('share', package_name, 'rviz'), glob('rviz/*.rviz')),
         (os.path.join('share', package_name, 'tools'), ['tools/jetson_monitor.py', 'tools/run_report.py']),

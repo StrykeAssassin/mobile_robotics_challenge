@@ -1,0 +1,10 @@
+# zed_profile:=light (8 Dec). Camera at 15 fps (default 30): less GPU and USB load, slower odometry.
+# Same as config/zed_override.yaml plus the lines marked PROFILE. The wrapper prints what it applied
+# ("Depth mode", "Camera framerate", "Publishing downscale factor"); run_report.py picks it up.
+/**:
+  ros__parameters:
+    general:
+      pub_downscale_factor: 2.0
+      grab_frame_rate: 15   # PROFILE
+    object_detection:
+      od_enabled: false

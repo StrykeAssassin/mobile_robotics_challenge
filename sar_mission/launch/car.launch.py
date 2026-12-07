@@ -36,7 +36,6 @@ import time
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, SetEnvironmentVariable, OpaqueFunction
-from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -90,7 +89,11 @@ def _nodes(context):
     det = LaunchConfiguration('detector').perform(context).lower() in ('true', '1', 'yes')
     mis = LaunchConfiguration('mission').perform(context).lower() in ('true', '1', 'yes')
     manual = LaunchConfiguration('manual').perform(context).lower() in ('true', '1', 'yes')
-    nodes = [Node(package='sar_mission', executable='depth_scan', parameters=[params, {'start_corner': corner}],
+    ds = {'start_corner': corner}
+    ps = LaunchConfiguration('pixel_step').perform(context).strip()
+    if ps:
+        ds['pixel_step'] = int(ps)
+    nodes = [Node(package='sar_mission', executable='depth_scan', parameters=[params, ds],
                   output='both')]
     if known or guard:
         nodes.append(Node(package='sar_mission', executable='localizer',
@@ -143,14 +146,18 @@ def _extras(context):
     sdir = os.path.join(run_dir, 'settings')
     os.makedirs(sdir, exist_ok=True)
     share = get_package_share_directory('sar_mission')
-    for f in ('car.yaml', 'zed_override.yaml', 'course_squash.yaml'):
+    for f in ('car.yaml', 'course_squash.yaml'):
         try:
             shutil.copy2(os.path.join(share, 'config', f), sdir)
         except OSError:
             pass
+    try:
+        shutil.copy2(_zed_override(context), os.path.join(sdir, 'zed_override.yaml'))   # the one this run used
+    except OSError:
+        pass
     with open(os.path.join(sdir, 'launch_args.txt'), 'w') as f:
         for k in ('start_corner', 'detector', 'mission', 'manual', 'prior_map', 'course_file', 'bag', 'monitor',
-                  'frames', 'frames_period', 'launch_zed'):
+                  'frames', 'frames_period', 'launch_zed', 'zed_profile', 'pixel_step'):
             f.write('%s: %s\n' % (k, LaunchConfiguration(k).perform(context)))
     repo = os.path.expanduser('~/mobile_robotics_challenge')
     try:
@@ -193,22 +200,44 @@ def generate_launch_description():
         DeclareLaunchArgument('frames', default_value='true',
                               description='save a colour + depth frame every frames_period s to ~/run_logs/<run>/frames'),
         DeclareLaunchArgument('frames_period', default_value='1.0'),
+        DeclareLaunchArgument('zed_profile', default_value='default',
+                              description='camera settings: default (zed_override.yaml) or a file in config/zed_profiles: '
+                                          'quality, ultra, pub_full, light, quality_full'),
+        DeclareLaunchArgument('pixel_step', default_value='',
+                              description='depth scan pixel step for this run (empty = car.yaml, 4)'),
         DeclareLaunchArgument('manual', default_value='false',
                               description='hand-driving run: no planner/driver/mission; bag ~/bags/manual_<stamp>'),
         OpaqueFunction(function=_nodes),
         OpaqueFunction(function=_bag),
         OpaqueFunction(function=_extras),
     ]
+    items.append(OpaqueFunction(function=_zed))
+    return LaunchDescription(items)
+
+
+def _zed_override(context):
+    """zed_override.yaml, or config/zed_profiles/<zed_profile>.yaml (8 Dec: try camera settings per run)."""
+    share = get_package_share_directory('sar_mission')
+    prof = LaunchConfiguration('zed_profile').perform(context).strip()
+    if prof and prof != 'default':
+        path = os.path.join(share, 'config', 'zed_profiles', prof + '.yaml')
+        if os.path.exists(path):
+            return path
+        print('[car.launch] zed_profile %s not found in config/zed_profiles: using zed_override.yaml' % prof)
+    return os.path.join(share, 'config', 'zed_override.yaml')
+
+
+def _zed(context):
+    if LaunchConfiguration('launch_zed').perform(context).lower() not in ('true', '1', 'yes'):
+        return []
     try:
         zed = get_package_share_directory('zed_wrapper')
-        items.append(IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(os.path.join(zed, 'launch', 'zed_camera.launch.py')),
-            # zed_override.yaml: colour and depth images at 640 x 360 (2 Dec they came at 320 x 180, too
-            # small to read a card beyond ~1.5 m). Check: ros2 param get /zed/zed_node general.pub_downscale_factor
-            launch_arguments={'camera_model': 'zed2',
-                              'ros_params_override_path': os.path.join(
-                                  get_package_share_directory('sar_mission'), 'config', 'zed_override.yaml')}.items(),
-            condition=IfCondition(LaunchConfiguration('launch_zed'))))
     except Exception:   # noqa: BLE001 - zed_wrapper not installed (e.g. on the laptop)
-        pass
-    return LaunchDescription(items)
+        return []
+    # zed_override.yaml: colour and depth images at 640 x 360 (2 Dec they came at 320 x 180, too
+    # small to read a card beyond ~1.5 m). Check: ros2 param get /zed/zed_node general.pub_downscale_factor
+    path = _zed_override(context)
+    print('[car.launch] ZED settings: %s' % path)
+    return [IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(os.path.join(zed, 'launch', 'zed_camera.launch.py')),
+        launch_arguments={'camera_model': 'zed2', 'ros_params_override_path': path}.items())]

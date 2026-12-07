@@ -1,0 +1,9 @@
+# zed_profile:=pub_full (8 Dec). Images published at 1280 x 720 (downscale 1): cards read in 80% of frames vs 58% at 640 x 360 (2 Dec, offline); more CPU for every image reader.
+# Same as config/zed_override.yaml plus the lines marked PROFILE. The wrapper prints what it applied
+# ("Depth mode", "Camera framerate", "Publishing downscale factor"); run_report.py picks it up.
+/**:
+  ros__parameters:
+    general:
+      pub_downscale_factor: 1.0   # PROFILE
+    object_detection:
+      od_enabled: false

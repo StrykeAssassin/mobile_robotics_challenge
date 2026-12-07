@@ -1,0 +1,11 @@
+# zed_profile:=quality (8 Dec). Depth mode QUALITY (default PERFORMANCE): better depth, more GPU.
+# Same as config/zed_override.yaml plus the lines marked PROFILE. The wrapper prints what it applied
+# ("Depth mode", "Camera framerate", "Publishing downscale factor"); run_report.py picks it up.
+/**:
+  ros__parameters:
+    general:
+      pub_downscale_factor: 2.0
+    depth:
+      depth_mode: 'QUALITY'   # PROFILE
+    object_detection:
+      od_enabled: false

@@ -112,6 +112,13 @@ def settings_of(run_dir):
     except (OSError, ImportError, AttributeError, TypeError):
         pass
     try:
+        for line in open(os.path.join(sdir, 'launch_args.txt')):
+            k, _, v = line.partition(':')
+            if k.strip() in ('zed_profile', 'detector', 'start_corner') or (k.strip() == 'pixel_step' and v.strip()):
+                out[k.strip()] = v.strip()
+    except OSError:
+        pass
+    try:
         out['git'] = open(os.path.join(sdir, 'git.txt')).readline().strip()[:40]
     except OSError:
         pass
