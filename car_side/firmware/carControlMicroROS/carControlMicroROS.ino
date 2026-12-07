@@ -8,6 +8,10 @@
  * double tap to enter reverse), plus two fixes:
  *   1. isReversing resets on ANY forward command (> 100), not only at 105.
  *   2. No message for 0.5 s -> steering 97, throttle 100 (safe stop).
+ *   3. (7 Dec) Brake on stop: a stop (100) right after driving forward holds the ESC's brake
+ *      (brakeThrottle) for brakeMs, instead of coasting. At neutral the car rolled 0.4-0.5 m
+ *      (up to 1 m) after a stop, more than the driver's 0.45 m stop distance, so it nosed into
+ *      what it had stopped for. useBrake = false gives the old behaviour.
  * Start order: run `remote_control` FIRST, then press reset on the Arduino.
  */
 #include <micro_ros_arduino.h>
@@ -38,9 +42,17 @@ const int backwardCap   = 95;   // reverse when <= 95; every reverse runs at 95 
 const int minThrottle   = 50;   // "select reverse" pulse
 const int zeroSteering  = 97;   // straight
 const unsigned long timeoutMs = 500;
+// FIX 3 (7 Dec): brake on stop. MEASURE on the court: roll-out after a stop from full forward,
+// with and without the brake; raise brakeMs / lower brakeThrottle if it still rolls > 0.2 m.
+const bool useBrake = true;
+const int brakeThrottle = 80;             // below neutral while moving forward = the ESC's brake
+const unsigned long brakeMs = 400;        // how long the brake is held
+const unsigned long movingMs = 1500;      // only brake if forward was commanded this recently
 
 bool isReversing = 0;
 unsigned long lastMsgMs = 0;
+unsigned long lastForwardMs = 0;          // last time a forward throttle (> 100) was sent
+unsigned long brakeUntilMs = 0;           // braking until then (0 = not braking)
 
 void error_loop() {
   // Could not reach the agent: keep the car stopped and blink fast.
@@ -52,6 +64,19 @@ void error_loop() {
 void stopCar() {
   steeringServo.write(zeroSteering);
   throttleServo.write(zeroThrottle);
+  brakeUntilMs = 0;
+}
+
+// FIX 3: a stop right after forward driving starts the brake. Below neutral after forward is a brake
+// for the ESC, and afterwards it treats the next below-neutral as reverse (that is what the double
+// tap below does on purpose), so after a brake the double tap is not needed: isReversing = 1.
+bool startBrake(unsigned long now) {
+  if (!useBrake || lastForwardMs == 0 || now - lastForwardMs > movingMs) return false;
+  brakeUntilMs = now + brakeMs;
+  lastForwardMs = 0;
+  throttleServo.write(brakeThrottle);
+  isReversing = 1;
+  return true;
 }
 
 void subscription_callback(const void *msgin) {
@@ -59,7 +84,17 @@ void subscription_callback(const void *msgin) {
   int value = m->data;
   int throttleValue = value % 1000;
   int steeringValue = value / 1000;
-  lastMsgMs = millis();
+  unsigned long now = millis();
+  lastMsgMs = now;
+
+  // FIX 3: stop after forward -> brake for brakeMs (the loop releases it); a stop while braking
+  // keeps braking; any other command ends the brake.
+  if (throttleValue == zeroThrottle) {
+    if (brakeUntilMs != 0 && now < brakeUntilMs) { steeringServo.write(steeringValue); return; }
+    if (startBrake(now)) { steeringServo.write(steeringValue); return; }
+  }
+  brakeUntilMs = 0;
+  if (throttleValue > zeroThrottle) lastForwardMs = now;
 
   // FIX 1: any forward command means the ESC is back in forward mode.
   if (throttleValue > zeroThrottle) isReversing = 0;
@@ -108,7 +143,14 @@ void setup() {
 
 void loop() {
   RCSOFTCHECK(rclc_executor_spin_some(&executor, RCL_MS_TO_NS(10)));
-  // FIX 2: nothing heard for 0.5 s -> stop.
-  if (millis() - lastMsgMs > timeoutMs) stopCar();
+  // FIX 3: release the brake to neutral when its time is up.
+  if (brakeUntilMs != 0 && millis() >= brakeUntilMs) {
+    throttleServo.write(zeroThrottle);
+    brakeUntilMs = 0;
+  }
+  // FIX 2: nothing heard for 0.5 s -> stop (braking first if the car was driving forward).
+  if (millis() - lastMsgMs > timeoutMs) {
+    if (brakeUntilMs == 0 && !startBrake(millis())) stopCar();
+  }
   delay(5);
 }

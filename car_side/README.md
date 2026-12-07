@@ -68,3 +68,30 @@ Install on the car (T2 stopped):
 
 Check: start T1/T2 and the stack with no driver, press O: the car must stay still, and T2 prints
 `No /cmd_vel for 0.50 s: stopping.` once.
+
+## 4. Arduino firmware: brake on stop (7 Dec)
+
+At neutral (100) the car rolled 0.4-0.5 m, sometimes up to 1 m, after a stop, which is more than the
+driver's 0.45 m stop distance: on 7 Dec it nosed into boxes it had stopped for. The firmware now
+brakes: a stop (throttle 100) within 1.5 s of a forward command holds the ESC's brake (`brakeThrottle`
+80) for `brakeMs` 400 ms, then goes to neutral. The 0.5 s no-message stop brakes the same way.
+After a brake the ESC treats the next below-neutral as reverse, so the double tap is skipped then
+(`isReversing = 1`). `useBrake = false` gives the old behaviour.
+
+Before using it in a run, test it, in this order:
+1. **Wheels off the ground.** Forward with the remote or `ros2 topic pub`, then stop: the wheels must
+   stop within about half a second. Then forward, stop, reverse: the wheels must turn backwards (if
+   they don't, the ESC wants the double tap after a brake: delete `isReversing = 1;` in `startBrake`).
+2. **On the court.** From full forward, stop next to a tape mark and measure the roll, with
+   `useBrake` true and false. Aim for under 0.2 m. Still rolling: raise `brakeMs` or lower `brakeThrottle`.
+
+Flash as in section 1. The old firmware is in git (`git show HEAD~1:car_side/firmware/...`).
+
+## 5. Things found in car_control (7 Dec, not changed)
+
+- O (`buttons[1]`) toggles car_control between autonomous (`/cmd_vel`) and the joystick. In joystick
+  mode, with the sticks centred, the Arduino gets 97100 (stop). That fits 16:43:26 and 16:26:42 on
+  7 Dec (exactly 97100 while the mission drove), but /joy wasn't recorded, so it can't be confirmed.
+  The toggle carries over between runs while car_control keeps running. /joy is recorded from now on.
+- The "emergency brake" (`axes[5] == -1`) sets throttle 150, which the Arduino caps at 105:
+  **full forward**, not a brake. Don't use that trigger.
