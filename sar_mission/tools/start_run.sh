@@ -21,4 +21,8 @@ echo
 echo "Car: $WHERE."
 echo "Leave it still until the log says START CHECK, then press O."
 echo
-exec ros2 launch sar_mission car.launch.py prior_map:=course launch_zed:=true start_corner:="$C" "$@"
+# everything the run prints also goes to ~/run_logs (7 Dec: two localizer crashes left no traceback)
+mkdir -p ~/run_logs
+LOG=~/run_logs/run_$(date +%m%d_%H%M%S)_$C.log
+echo "Log: $LOG"
+ros2 launch sar_mission car.launch.py prior_map:=course launch_zed:=true start_corner:="$C" "$@" 2>&1 | tee "$LOG"

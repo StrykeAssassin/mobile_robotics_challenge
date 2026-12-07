@@ -46,7 +46,8 @@ from launch_ros.actions import Node
 BAG_TOPICS = ['/zed/zed_node/odom', '/zed/zed_node/imu/data', '/tf', '/tf_static', '/sar/scan', '/sar/floor',
               '/sar/grid', '/sar/path', '/sar/route', '/sar/state', '/sar/driver_status', '/sar/targets',
               '/sar/detections', '/sar/exit', '/cmd_vel', '/sar/odom', '/sar/tracking_ok', '/sar/loc_status',
-              '/micro_ros_arduino_subscriber']     # steering*1000 + throttle actually sent to the car
+              '/micro_ros_arduino_subscriber',     # steering*1000 + throttle actually sent to the car
+              '/joy', '/sar/start_corner']        # 7 Dec: was O pressed when car_control stopped driving?
 
 
 def _corner(name, course):
@@ -90,22 +91,22 @@ def _nodes(context):
     mis = LaunchConfiguration('mission').perform(context).lower() in ('true', '1', 'yes')
     manual = LaunchConfiguration('manual').perform(context).lower() in ('true', '1', 'yes')
     nodes = [Node(package='sar_mission', executable='depth_scan', parameters=[params, {'start_corner': corner}],
-                  output='screen')]
+                  output='both')]
     if known or guard:
         nodes.append(Node(package='sar_mission', executable='localizer',
                           parameters=[params, {'start_corner': corner, 'course_file': course, 'prior_map': prior,
                                                'odom_guard': guard}],
-                          output='screen'))
+                          output='both'))
     if known:
-        nodes.append(Node(package='sar_mission', executable='map_diff', parameters=p, output='screen'))
+        nodes.append(Node(package='sar_mission', executable='map_diff', parameters=p, output='both'))
     if det:
-        nodes.append(Node(package='sar_mission', executable='board_detector', parameters=p, output='screen'))
+        nodes.append(Node(package='sar_mission', executable='board_detector', parameters=p, output='both'))
     for exe in ('target_tracker', 'exit_detector') + (() if manual else ('path_planner', 'local_driver')):
-        nodes.append(Node(package='sar_mission', executable=exe, parameters=p, output='screen'))
+        nodes.append(Node(package='sar_mission', executable=exe, parameters=p, output='both'))
     if manual:
         print('[car.launch] manual:=true: nothing drives; steer with the remote (do not press O)')
     elif mis:
-        nodes.append(Node(package='sar_mission', executable='mission_manager', parameters=p, output='screen'))
+        nodes.append(Node(package='sar_mission', executable='mission_manager', parameters=p, output='both'))
     return nodes
 
 
@@ -119,7 +120,7 @@ def _bag(context):
     return [ExecuteProcess(cmd=['ros2', 'bag', 'record', '-o', os.path.expanduser('~/bags/' + name),
                                 '--qos-profile-overrides-path',
                                 os.path.join(get_package_share_directory('sar_mission'), 'config', 'bag_qos.yaml')]
-                           + BAG_TOPICS, output='screen')]
+                           + BAG_TOPICS, output='both')]
 
 
 def generate_launch_description():
