@@ -275,10 +275,18 @@ board_detector:
     match_min_px: 40            # card box height before matching is tried
     min_score: 0.60             # template fit needed to accept a card (raise if you see wrong classes)
     matcher_full_frame: true    # no YOLO model yet: the recognizer searches whole frames
-    matcher_rate: 2.0
+    matcher_rate: 2.0           # 7 Dec it managed ~0.3 frames/s while driving (one every ~3 s); the log
+                                # now says the real rate every 30 s ("board_detector: x frames/s ...")
+    # ---- time budget (8 Dec; ZED card videos at 640x360: an empty frame in ~1/3 of the time) ----
+    colour_every: 3             # ink-region fallback (frames with no card outline) on every 3rd frame
+    feature_every: 2            # full-frame ORB search on every 2nd frame
+    region_budget: 2            # look + depth-proposal + ink-region searches per frame, all together
+    refine_from: 0.45           # outlines scoring below this are not refined (floor patches); was 0.3
+    use_horizon: true           # drop outlines wholly below the floor's horizon (from /sar/floor)
+    horizon_margin: 0.12        # x image height of slack for pitch error (~9 deg)
     look_at_targets: true       # also classify known-but-unconfirmed cards projected into the image
     look_rate: 2.0
-    look_max: 2                 # regions searched per frame and per source (each ~0.1-0.3 s on the Jetson CPU)
+    look_max: 2                 # regions per frame and per source, within region_budget (each ~1-2 s on the Jetson)
     depth_proposals: true       # search where the depth image shows something standing on the floor
     depth_topic: "/zed/zed_node/depth/depth_registered"
     depth_info_topic: "/zed/zed_node/depth/camera_info"

@@ -32,7 +32,7 @@ from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, Image
 from std_msgs.msg import String
 
-from ..core.perception import card_regions, encode_detections, standing_objects
+from ..core.perception import card_regions, encode_detections, horizon_fn, standing_objects
 from . import ros_utils as U
 
 TARGETS = ('SAFE', 'INJURED', 'HOSTAGE', 'THREAT')
@@ -83,15 +83,33 @@ class BoardDetector(Node):
         self.cls_net = self._load(os.path.expanduser(U.param(self, 'classifier_path', '~/sar_models/classifier.onnx')),
                                   required=False)
         self.last = 0.0
+        self._searched = 0
         self.matcher = None
         self.match_min_px = int(U.param(self, 'match_min_px', 40))
         self.full_frame = bool(U.param(self, 'matcher_full_frame', True))
         self.matcher_period = 1.0 / float(U.param(self, 'matcher_rate', 2.0))
+        # ---- time budget per frame (7 Dec: one frame every ~3 s while driving, set to 2 Hz) ----
+        # frames with no card outline were the slow ones: the ink-region fallback and the feature
+        # search ran on every one of them, plus up to 2 look and 2 depth region searches (each a
+        # template search, ~1-2 s on the Jetson). Now the fallbacks take turns and the region searches
+        # share one budget; the newest frame is always the one processed.
+        self.colour_every = max(1, int(U.param(self, 'colour_every', 3)))
+        self.feature_every = max(1, int(U.param(self, 'feature_every', 2)))
+        self.region_budget = max(0, int(U.param(self, 'region_budget', 2)))
+        self.use_horizon = bool(U.param(self, 'use_horizon', True))
+        self.horizon_margin = float(U.param(self, 'horizon_margin', 0.12))
+        self.n_frames = 0
+        self.latest = None
+        self.stats = {'frames': 0, 'busy': 0.0, 'faces': 0, 'backs': 0, 'age': 0.0}
         if bool(U.param(self, 'use_matcher', True)):
             ref_dir = os.path.expanduser(str(U.param(self, 'card_refs', '') or self._default_refs()))
             try:
                 if bool(U.param(self, 'use_recognizer', True)):
-                    self.matcher = CardRecognizer(ref_dir, min_score=float(U.param(self, 'min_score', 0.60)))
+                    # refine_from 0.45 (was 0.3): pale floor patches score 0.3-0.6 and each one was refined
+                    # (~100 template matches); ZED card videos: 212 vs 214 of 564 frames read, the empty
+                    # court in half the time
+                    self.matcher = CardRecognizer(ref_dir, min_score=float(U.param(self, 'min_score', 0.60)),
+                                                  refine_from=float(U.param(self, 'refine_from', 0.45)))
                 else:      # the older ORB-only matcher
                     self.matcher = CardMatcher(ref_dir, min_inliers=int(U.param(self, 'match_min_inliers', 15)))
                 self.get_logger().info('card %s: %d reference cards from %s' % (
@@ -134,10 +152,14 @@ class BoardDetector(Node):
         self.create_subscription(Image, U.param(self, 'rgb_topic', '/zed/zed_node/rgb/image_rect_color'),
                                  self.on_image, U.SENSOR_QOS)
         if self.net is None:
-            self.create_timer(30.0, lambda: self.get_logger().warn(
-                'no detector model loaded: %s' % ('card matcher searching whole frames'
-                                                  if (self.matcher and self.full_frame)
-                                                  else 'no board detections (see tools/TRAINING.md)')))
+            if self.matcher is not None and self.full_frame:
+                # on_image only keeps the newest frame; this timer processes it (a slow frame no longer
+                # leaves older frames queued behind it)
+                self.create_timer(self.matcher_period, self._tick)
+            else:
+                self.create_timer(30.0, lambda: self.get_logger().warn(
+                    'no detector model loaded: no board detections (see tools/TRAINING.md)'))
+        self.create_timer(30.0, self._report)
 
     @staticmethod
     def _default_refs():
@@ -193,37 +215,90 @@ class BoardDetector(Node):
             items.append(it)
         return items
 
+    def _tick(self):
+        msg, self.latest = self.latest, None
+        if msg is None:
+            return
+        t0 = U.now_sec(self)
+        stamp = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+        if stamp > 0:
+            self.stats['age'] += max(0.0, t0 - stamp)
+        self._matcher_only(msg, t0)
+        self.stats['frames'] += 1
+        self.stats['busy'] += U.now_sec(self) - t0
+
+    def _report(self):
+        s = self.stats
+        if self.net is None and not (self.matcher and self.full_frame):
+            return
+        if s['frames'] == 0:
+            self.get_logger().warn('board_detector: no frames processed in 30 s (is the camera publishing?)')
+            return
+        self.get_logger().info(
+            'board_detector: %.2f frames/s, %.2f s per frame, frame age %.2f s; faces %d, backs %d%s'
+            % (s['frames'] / 30.0, s['busy'] / s['frames'], s['age'] / s['frames'], s['faces'], s['backs'],
+               '' if self.net is not None else ' [no detector model: recognizer only]'))
+        for k in s:
+            s[k] = 0 if isinstance(s[k], int) else 0.0
+
+    def _horizon(self, img_shape):
+        """u -> horizon row in the colour image, from depth_scan's floor plane (None if unknown)."""
+        if not self.use_horizon or self.floor is None:
+            return None
+        K = self.K
+        if K is None and self.depth_K is not None and self.depth is not None:
+            sx = img_shape[1] / float(self.depth.shape[1])
+            sy = img_shape[0] / float(self.depth.shape[0])
+            fx, fy, cx, cy = self.depth_K
+            K = (fx * sx, fy * sy, cx * sx, cy * sy)
+        return horizon_fn(self.floor, K) if K is not None else None
+
     def _matcher_only(self, msg, now):
         """No detector model: find and classify cards with the recognizer (or ORB matcher) alone."""
-        if now - self.last < self.matcher_period:
-            return
-        self.last = now
         img = np.ascontiguousarray(U.image_to_numpy(msg))
+        k = self.n_frames
+        self.n_frames += 1
+        colour = k % self.colour_every == 0
         if isinstance(self.matcher, CardRecognizer):
-            found = self.matcher.find_all(img, max_cards=4, include_backs=True)
+            found = self.matcher.find_all(img, max_cards=4, include_backs=True, colour_regions=colour,
+                                          features=k % self.feature_every == 0,
+                                          horizon=self._horizon(img.shape), top_margin=self.horizon_margin)
         else:
             found = [m for m in self.matcher.find_all(img, max_cards=3)
                      if m.bbox() is not None and m.bbox()[3] - m.bbox()[1] >= self.match_min_px * 0.8]
         items = self._items_from(found, 'matcher')
-        items += self._look(img, msg.header.frame_id, now, items)
-        items += self._proposals(img, items)
+        # region searches: one shared budget (the ink-region fallback takes one on its frames);
+        # look (tracked cards) and depth proposals take turns going first
+        budget = max(0, self.region_budget - (1 if colour else 0))
+        first, second = (self._look, self._proposals) if k % 2 == 0 else (self._proposals, self._look)
+        for fn in (first, second):
+            if budget <= 0:
+                break
+            items += fn(img, msg.header.frame_id, now, items, budget)
+            budget -= self._searched          # regions the call actually searched
+        self.stats['faces'] += sum(1 for it in items if it.get('probs'))
+        self.stats['backs'] += sum(1 for it in items if it.get('back'))
         self.pub.publish(String(data=encode_detections(now, msg.header.frame_id, items,
                                                        img.shape[1], img.shape[0])))
 
-    def _proposals(self, img, items):
+    def _proposals(self, img, cam_frame, now, items, max_regions=None):
         """Search depth-proposal regions that no detection covers yet (at most look_max per frame)."""
+        self._searched = 0
         regions = self._depth_regions(img.shape)
         if not regions:
             return []
         boxes = [it['bbox'] for it in items if it.get('bbox')]
         free = [(b, hp) for b, hp in regions
                 if not any(o[0] <= (b[0] + b[2]) / 2 <= o[2] and o[1] <= (b[1] + b[3]) / 2 <= o[3] for o in boxes)]
-        found = self.matcher.find_in_regions(img, free, max_regions=self.look_max)
+        n = min(self.look_max, max_regions if max_regions is not None else self.look_max, len(free))
+        self._searched = n
+        found = self.matcher.find_in_regions(img, free, max_regions=n) if n > 0 else []
         return self._items_from(found, 'depth')
 
-    def _look(self, img, cam_frame, now, items):
+    def _look(self, img, cam_frame, now, items, max_regions=None):
         """Classify cards the tracker knows about but hasn't confirmed: project each into the image
         and search the region around it (works further away than the whole-frame search)."""
+        self._searched = 0
         if not self.look or self.K is None or not self.look_cands or now - self.last_look < self.look_period:
             return []
         tf = U.lookup(self.tf_buffer, cam_frame, self.odom_frame)       # odom -> optical
@@ -248,7 +323,10 @@ class BoardDetector(Node):
                 continue                                  # already seen in this frame
             views.append((p[2], u, v, hp, c.get('id')))
         out = []
-        for _, u, v, hp, tid in sorted(views)[:self.look_max]:
+        n = min(self.look_max, max_regions if max_regions is not None else self.look_max)
+        views = sorted(views)[:n]
+        self._searched = len(views)
+        for _, u, v, hp, tid in views:
             box = [max(0.0, u - 0.8 * hp), max(0.0, v - 0.8 * hp), min(w - 1.0, u + 0.8 * hp), min(h - 1.0, v + 0.8 * hp)]
             got = self._items_from(self.matcher.classify_region(img, box, card_h=hp), 'look')
             for it in got:
@@ -276,7 +354,7 @@ class BoardDetector(Node):
         now = U.now_sec(self)
         if self.net is None:
             if self.matcher is not None and self.full_frame:
-                self._matcher_only(msg, now)
+                self.latest = msg               # processed by _tick at matcher_rate
             return
         if now - self.last < self.min_period:
             return
@@ -314,7 +392,7 @@ class BoardDetector(Node):
                 self._match(img, it, x1, y1, x2, y2)
             items.append(it)
         items += self._look(img, msg.header.frame_id, now, [i for i in items if i.get('kind') == 'board'])
-        items += self._proposals(img, [i for i in items if i.get('kind') == 'board'])
+        items += self._proposals(img, msg.header.frame_id, now, [i for i in items if i.get('kind') == 'board'])
         self.pub.publish(String(data=encode_detections(now, msg.header.frame_id, items,
                                                        img.shape[1], img.shape[0])))
 

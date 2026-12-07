@@ -99,9 +99,13 @@ class CardRecognizer(object):
     def __init__(self, ref_dir=None, refs=None, min_px=40, min_score=0.60, temperature=9.0,
                  verify_px=120, use_features=True, levels=(140, 170, 200, 225), s_max=80,
                  blank_fraction=0.05, s_min=90, v_min=70, box_min_score=0.7,
-                 work_height=720, hp_weight=4.5, region_min_score=0.70, colour_max=1):
+                 work_height=720, hp_weight=4.5, region_min_score=0.70, colour_max=1,
+                 refine_steps=(0.06, 0.03, 0.015), refine_passes=2, refine_from=0.3):
         import cv2
         self.cv2 = cv2
+        self.refine_from = refine_from
+        self.refine_steps = tuple(refine_steps)
+        self.refine_passes = int(refine_passes)
         self.min_px = min_px
         self.min_score = min_score
         self.box_min_score = box_min_score
@@ -307,11 +311,13 @@ class CardRecognizer(object):
         return order_corners(cv2.boxPoints(cv2.minAreaRect(hull)))
 
     # ---- 2-6. classify one quad ------------------------------------------------------------
-    def refine(self, img, quad, idx, steps=(0.06, 0.03, 0.015), passes=2):
+    def refine(self, img, quad, idx, steps=None, passes=None):
         """Nudge the corners to maximise the correlation with references idx (fixes corners that
         were cut short by glare/occlusion or grew onto a pale floor tile, and squares up a search
         box to the card's perspective). Uses only the middle template scale, so each try costs one
         small correlation per reference."""
+        steps = self.refine_steps if steps is None else steps
+        passes = self.refine_passes if passes is None else passes
         quad = quad.copy()
         size = max(np.ptp(quad[:, 1]), 8.0)
         sc = [SCALES.index(1.0)]
@@ -342,10 +348,11 @@ class CardRecognizer(object):
             return None
         return scores, quad
 
-    def _polish(self, img, scores, quad, refine_from=0.3, good=0.82):
+    def _polish(self, img, scores, quad, refine_from=None, good=0.82):
         """Refine a scored candidate (unless it already fits well, or not at all) -> (probs, top, quad).
         Refines against the best reference of the best class, and of the runner-up class too when
         they are close: a wrong outline can make the wrong class look best."""
+        refine_from = self.refine_from if refine_from is None else refine_from
         if refine_from <= scores.max() < good:
             best_of = {}
             for i in np.argsort(scores)[::-1]:
@@ -489,8 +496,20 @@ class CardRecognizer(object):
                 break
         return out
 
-    def find_all(self, img, max_cards=6, include_backs=False, colour_regions=True):
-        keep, backs = self._best(img, self.find_quads(img))
+    def find_all(self, img, max_cards=6, include_backs=False, colour_regions=True, features=True,
+                 horizon=None, top_margin=0.12):
+        """Cards in a whole frame. colour_regions / features: the two fallbacks for frames where no card
+        outline was found (the ink-blob region search, ~2/3 of the time on such frames, and one ORB
+        feature search); a caller short of time can skip them on some frames.
+        horizon: optional u -> image row of the floor's horizon (perception.horizon_fn). A card standing
+        on the floor or on an obstacle is taller than the camera, so its top edge is above that row:
+        outlines whose top is more than top_margin x image height below it (pale floor patches) are
+        dropped before the costly scoring."""
+        H = img.shape[0]
+        quads = self.find_quads(img)
+        if horizon is not None:
+            quads = [q for q in quads if _top_above(q, horizon, top_margin * H)]
+        keep, backs = self._best(img, quads)
         out = []
         for r in keep[:max_cards]:
             res = self._finish(img, *r)
@@ -499,7 +518,11 @@ class CardRecognizer(object):
         if colour_regions and not out:
             # nothing found by outline: try the most card-like patch of printed ink (one region,
             # ~0.1-0.3 s), e.g. a white card leaning on a white wall
-            extra = self.find_in_regions(img, self.colour_regions(img), out, max_regions=self.colour_max)
+            regions = self.colour_regions(img)
+            if horizon is not None:
+                regions = [(b, hp) for b, hp in regions
+                           if b[1] <= horizon((b[0] + b[2]) / 2.0) + top_margin * H]
+            extra = self.find_in_regions(img, regions, out, max_regions=self.colour_max)
             # a guess from ink alone needs a clearer fit than an outline does
             out += [r for r in extra if r.score >= self.region_min_score
                     and all(_iou(r.bbox(), o.bbox()) < 0.3 for o in out)]
@@ -507,7 +530,8 @@ class CardRecognizer(object):
             for q in backs:
                 if all(_iou(_bb(q), r.bbox()) < 0.3 for r in out):
                     out.append(CardResult(None, {'NOT_TARGET': 0.0}, q, back=True))
-        if self.matcher is not None and not any(r.height_px() >= self.verify_px for r in out if not r.back):
+        if features and self.matcher is not None and \
+                not any(r.height_px() >= self.verify_px for r in out if not r.back):
             # a big card the quad finder missed (e.g. against a white wall): one feature search
             m = self.matcher.match(img)
             if m is not None and m.corners is not None:
@@ -635,6 +659,12 @@ def _inside(a, b):
     x1, y1, x2, y2 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
     inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
     return inter / max((a[2] - a[0]) * (a[3] - a[1]), 1e-6)
+
+
+def _top_above(q, horizon, margin):
+    """The quad's top edge is above the horizon row (or less than margin px below it)."""
+    q = order_corners(q)
+    return min(q[0][1], q[1][1]) <= horizon((q[0][0] + q[1][0]) / 2.0) + margin
 
 
 def _card_shaped(q):

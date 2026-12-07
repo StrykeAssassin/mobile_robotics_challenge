@@ -1,0 +1,77 @@
+"""Card recognition on the car's time budget (8 Dec): horizon filter, fallback switches."""
+import glob
+import math
+import os
+
+import numpy as np
+import pytest
+
+from sar_mission.core.perception import horizon_fn
+
+CARDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'cards')
+K360 = (265.0, 265.0, 320.0, 180.0)          # ~ the ZED's left camera at 640 x 360
+
+
+def _plane(pitch_up_deg, cam_h=0.133):
+    a = math.radians(pitch_up_deg)
+    return (np.array([0.0, -math.cos(a), math.sin(a)]), cam_h)     # n points up, in the optical frame
+
+
+def test_horizon_row_level_and_nose_up():
+    assert horizon_fn(_plane(0.0), K360)(320.0) == pytest.approx(180.0)
+    # nose up 9.5 deg (the car with the monitor on): horizon fy * tan(9.5) below the centre
+    assert horizon_fn(_plane(9.5), K360)(320.0) == pytest.approx(180.0 + 265.0 * math.tan(math.radians(9.5)))
+    assert horizon_fn((np.array([0.0, 0.1, 0.99]), 0.1), K360) is None        # not a floor seen from above
+
+
+def test_horizon_is_where_a_standing_card_crosses():
+    """A card standing on the floor 2 m ahead: its top is above the horizon, its bottom below."""
+    row = horizon_fn(_plane(9.5), K360)
+    a = math.radians(9.5)
+
+    def project(y_up, z_fwd):          # world point (height above the lens, forward) -> image row
+        yc = -y_up * math.cos(a) + z_fwd * math.sin(a)         # camera y (down), pitched up by a
+        zc = y_up * math.sin(a) + z_fwd * math.cos(a)
+        return 180.0 + 265.0 * yc / zc
+    top, bottom = project(0.42 - 0.133, 2.0), project(-0.133, 2.0)
+    assert top < row(320.0) < bottom
+
+
+@pytest.fixture(scope='module')
+def recognizer():
+    from sar_mission.core.card_recognizer import CardRecognizer
+    if not glob.glob(os.path.join(CARDS, '*.png')):
+        pytest.skip('reference cards not found')
+    return CardRecognizer(CARDS)
+
+
+def _scene(recognizer, top):
+    """Grey floor-ish frame with the THREAT reference card pasted with its top edge at row `top`."""
+    import cv2
+    ref = cv2.imread(sorted(glob.glob(os.path.join(CARDS, 'THREAT_*.png')))[0])
+    card = cv2.resize(ref, (60, 85), interpolation=cv2.INTER_AREA)
+    img = np.full((360, 640, 3), (95, 105, 110), np.uint8)
+    img[top:top + 85, 290:350] = card
+    return img
+
+
+def test_horizon_filter_keeps_cards_that_cross_it(recognizer):
+    img = _scene(recognizer, 140)                 # spans rows 140-225, horizon at row 200
+    flat = lambda u: 200.0          # noqa: E731
+    found = recognizer.find_all(img, colour_regions=False, features=False, horizon=flat)
+    assert any(r.cls == 'THREAT' for r in found)
+
+
+def test_horizon_filter_drops_outlines_wholly_below_it(recognizer):
+    img = _scene(recognizer, 270)                 # rows 270-355: lying on the floor, by the geometry
+    assert any(r.cls == 'THREAT' for r in recognizer.find_all(img, colour_regions=False, features=False))
+    found = recognizer.find_all(img, colour_regions=False, features=False, horizon=lambda u: 200.0)
+    assert not found
+
+
+def test_fallback_switches(recognizer):
+    """colour_regions / features off: same reads where an outline is found, and never a new class."""
+    img = _scene(recognizer, 140)
+    a = [r.cls for r in recognizer.find_all(img) if not r.back]
+    b = [r.cls for r in recognizer.find_all(img, colour_regions=False, features=False) if not r.back]
+    assert a == b == ['THREAT']

@@ -145,6 +145,25 @@ def standing_objects(depth, fx, fy, cx, cy, plane, step=2, h_min=0.06, h_top_min
     return out
 
 
+def horizon_fn(plane, K):
+    """The floor's horizon in the image, as a function u -> image row v (None if the plane is unusable).
+
+    plane: (n, d) of the floor in the camera's optical frame (x right, y down, z forward; n points up,
+    n.p + d = height above the floor), as depth_scan publishes it on /sar/floor. K: (fx, fy, cx, cy) of
+    the image the rows are wanted in (the colour image: same camera, same orientation as the depth).
+    A ray (u, v) runs parallel to the floor where n . ((u-cx)/fx, (v-cy)/fy, 1) = 0. Everything standing
+    on the floor that is taller than the camera (a 0.42 m card vs a 0.13 m lens) crosses this row, so
+    a card's top edge is always above it; a pale patch of floor lies wholly below it."""
+    n = np.asarray(plane[0], np.float64)
+    if n.shape != (3,) or abs(n[1]) < 0.3:
+        return None
+    fx, fy, cx, cy = [float(v) for v in K]
+
+    def row(u):
+        return cy - fy * (n[0] * (u - cx) / fx + n[2]) / n[1]
+    return row
+
+
 def card_regions(objects, fx, fy, card_h=0.42, scale=(1.0, 1.0), pad=0.35):
     """Image regions to search for a card in, one per standing object: the object's box widened to
     at least a card's size at that distance. scale converts depth pixels to image pixels.
