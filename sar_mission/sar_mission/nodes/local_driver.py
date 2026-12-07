@@ -14,6 +14,7 @@ from std_msgs.msg import String
 import tf2_ros
 
 from ..core.driver import DriverLogic, DriverParams, mission_fence, start_corner_of
+from ..core.odom_speed import SpeedFromPoses
 from ..core.scan_utils import Scan
 from ..core.steering import SteeringShaper
 from . import ros_utils as U
@@ -90,6 +91,7 @@ class LocalDriver(Node):
         self.watchdog = float(U.param(self, 'watchdog', 0.5))
         self.pose = None
         self.speed = 0.0
+        self.speed_from_poses = SpeedFromPoses()
         self.t_odom = self.t_scan = self.t_path = -1e9
         self.scan = None
         self.last_status = ''
@@ -111,7 +113,10 @@ class LocalDriver(Node):
                                % (mode, dp.turn_radius, dp.reverse_allowed))
 
     def on_odom(self, msg):
-        self.pose, self.speed = U.pose_from_odom(msg)
+        self.pose, _ = U.pose_from_odom(msg)
+        # speed from the pose: the ZED's twist is always 0 (7 Dec), which made every drive look "stuck"
+        self.speed = self.speed_from_poses.update(msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec,
+                                                  self.pose.x, self.pose.y)
         self.t_odom = U.now_sec(self)
 
     def on_scan(self, msg):

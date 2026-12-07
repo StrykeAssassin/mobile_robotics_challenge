@@ -24,6 +24,7 @@ import tf2_ros
 
 from ..core.driver import DriverLogic, DriverParams, fence_points
 from ..core.exploration import MapperLogic, MapperParams, known_fraction
+from ..core.odom_speed import SpeedFromPoses
 from ..core.grid import LiveGrid
 from ..core.planner import RoutePlanner
 from ..core.scan_utils import Scan
@@ -119,6 +120,7 @@ class AutoMapper(Node):
         self.pose = None
         self.prev_pose = None
         self.speed = 0.0
+        self.speed_from_poses = SpeedFromPoses()
         self.scan = None
         self.t_odom = self.t_scan = -1e9
         self.hold_until = 0.0
@@ -146,9 +148,10 @@ class AutoMapper(Node):
 
     # ---- inputs --------------------------------------------------------------------------------
     def on_odom(self, msg):
-        pose, self.speed = U.pose_from_odom(msg)
+        pose, _ = U.pose_from_odom(msg)
         now = U.now_sec(self)
         stamp = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+        self.speed = self.speed_from_poses.update(stamp, pose.x, pose.y)   # the ZED twist is always 0
         if self.pose is not None:
             moved = math.hypot(pose.x - self.pose.x, pose.y - self.pose.y)
             dt = 0.0 if self.t_odom_stamp is None else min(max(stamp - self.t_odom_stamp, 0.0), 2.0)
