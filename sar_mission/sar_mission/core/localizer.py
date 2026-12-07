@@ -251,7 +251,7 @@ class MapLocalizer(object):
 
 
 def fit_start_pose(prior_map, scans, nominal, sensor_offset=(0.0, 0.0), xy_range=0.45, xy_step=0.05,
-                   yaw_range_deg=10.0, yaw_step_deg=2.0, sigma=0.15, max_range=4.0):
+                   yaw_range_deg=10.0, yaw_step_deg=2.0, sigma=0.15, max_range=4.0, max_beams=400):
     """Where is the car, near its start mark, while it stands still? Grid search of (x, y, yaw) around
     `nominal` (arena frame) for the pose where most beams of `scans` land on the map.
     4 Dec: at every SW start the scans fitted the map best ~0.2 m nearer the south wall and ~0.15 m
@@ -270,26 +270,38 @@ def fit_start_pose(prior_map, scans, nominal, sensor_offset=(0.0, 0.0), xy_range
     B = np.concatenate(beams, axis=0)
     if len(B) < 20:
         return None, 0.0, 0.0
-    offs = np.arange(-xy_range, xy_range + 1e-9, xy_step)
-    gx, gy = np.meshgrid(offs, offs, indexing='ij')
-    gx, gy = gx.ravel() + nominal.x, gy.ravel() + nominal.y
-    best = (-1.0, None, 0.0)
-    nom_score = 0.0
-    for dyaw in np.arange(-yaw_range_deg, yaw_range_deg + 1e-9, yaw_step_deg):
-        yaw = nominal.yaw + math.radians(dyaw)
-        c, s = math.cos(yaw), math.sin(yaw)
-        ex = c * B[:, 0] - s * B[:, 1]
-        ey = s * B[:, 0] + c * B[:, 1]
-        d = prior_map.dist_at(gx[:, None] + ex[None, :], gy[:, None] + ey[None, :])
-        # rank by a smooth score (how close the beams land), so a plateau of poses that all have every
-        # beam within sigma still has one best; report the plain fraction within sigma
-        soft = np.exp(-0.5 * (d / (0.5 * sigma)) ** 2).mean(axis=1)
-        i = int(np.argmax(soft))
-        if soft[i] > best[0]:
-            best = (float(soft[i]), Pose2D(gx[i], gy[i], yaw), float((d[i] < sigma).mean()))
-        if abs(dyaw) < 1e-9:
-            j = int(np.argmin(np.hypot(gx - nominal.x, gy - nominal.y)))
-            nom_score = float((d[j] < sigma).mean())
+    if len(B) > max_beams:
+        # 7 Dec on the Jetson: all beams of 12 scans x 4 corners took ~3 s and stalled /sar/odom
+        B = B[np.linspace(0, len(B) - 1, max_beams).astype(int)]
+
+    def search(cx, cy, cyaw, rng, step, yrng, ystep):
+        offs = np.arange(-rng, rng + 1e-9, step)
+        gx, gy = np.meshgrid(offs, offs, indexing='ij')
+        gx, gy = gx.ravel() + cx, gy.ravel() + cy
+        best = (-1.0, None, 0.0)
+        for dyaw in np.arange(-yrng, yrng + 1e-9, ystep):
+            yaw = cyaw + math.radians(dyaw)
+            c, s = math.cos(yaw), math.sin(yaw)
+            ex = c * B[:, 0] - s * B[:, 1]
+            ey = s * B[:, 0] + c * B[:, 1]
+            d = prior_map.dist_at(gx[:, None] + ex[None, :], gy[:, None] + ey[None, :])
+            # rank by a smooth score (how close the beams land), so a plateau of poses that all have every
+            # beam within sigma still has one best; report the plain fraction within sigma
+            soft = np.exp(-0.5 * (d / (0.5 * sigma)) ** 2).mean(axis=1)
+            i = int(np.argmax(soft))
+            if soft[i] > best[0]:
+                best = (float(soft[i]), Pose2D(gx[i], gy[i], yaw), float((d[i] < sigma).mean()))
+        return best
+
+    # coarse grid over the whole range, then fine round the best coarse pose
+    coarse = search(nominal.x, nominal.y, nominal.yaw, xy_range, 2 * xy_step, yaw_range_deg, 2 * yaw_step_deg)
+    p = coarse[1]
+    best = search(p.x, p.y, p.yaw, 2 * xy_step, xy_step, 2 * yaw_step_deg, yaw_step_deg)
+    if coarse[0] > best[0]:
+        best = coarse
+    c, s = math.cos(nominal.yaw), math.sin(nominal.yaw)
+    d0 = prior_map.dist_at(nominal.x + c * B[:, 0] - s * B[:, 1], nominal.y + s * B[:, 0] + c * B[:, 1])
+    nom_score = float((np.asarray(d0) < sigma).mean())
     return best[1], best[2], nom_score
 
 
