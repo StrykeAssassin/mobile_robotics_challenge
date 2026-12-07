@@ -244,7 +244,8 @@ def run(seed, args, verbose=False):
         if args.pass_window:
             gate_kw['wp_pass_window'] = args.pass_window
     if args.mission == 'new':
-        mp = MissionParams(expected_cards=args.boards, route_inspect=args.route_inspect, **dict(timers, **gate_kw))
+        mp = MissionParams(expected_cards=args.boards, route_inspect=args.route_inspect or 'none',
+                           **dict(timers, **gate_kw))
     else:     # the mission before the 12-card changes: stops for every card, leaves after 4 classes
         mp = MissionParams(expected_cards=0, route_inspect='always', creep=0.0, revisit_dwell=6.0,
                            **dict(timers, **gate_kw))
@@ -258,6 +259,10 @@ def run(seed, args, verbose=False):
             mp.turn_radius = float(cy['mission'].get('skip_radius', args.skip_radius))
             if args.pass_window:
                 mp.wp_pass_window = args.pass_window
+    if args.route_inspect:          # given on the command line: beats car.yaml
+        mp.route_inspect = args.route_inspect
+    if args.cheap_dist > 0:
+        mp.cheap_dist = args.cheap_dist
     clear_fn = lambda x, y, r, ign: grid.clear(x, y, r, ign, 0.45)
     mission = MissionLogic(mp, arena, lanes, ring_builder, gates_cfg, clear_fn=clear_fn,
                            exit_lap_builder=exit_lap if small else None,
@@ -400,11 +405,11 @@ def run(seed, args, verbose=False):
                 else:
                     # card recognizer (tools/card_bench): readable from ~55 px (about 5 m), better
                     # closer and face-on; ~1-2% wrong class; runs at ~2 Hz, not every sim tick
-                    h_px = 700.0 * L.BOARD_H / max(d, 0.3)
+                    h_px = args.recog_fy * L.BOARD_H / max(d, 0.3)
                     off = abs(abs(view) - (math.pi if back else 0.0))      # angle off the card's face
                     p_read = 0.85 if h_px >= 100 else 0.80 if h_px >= 70 else 0.72 if h_px >= 55 else 0.0
                     p_read *= 1.0 if off < math.radians(45) else 0.6 if off < math.radians(62) else 0.0
-                    if rng.rand() < 0.4 and rng.rand() < p_read:
+                    if rng.rand() < args.recog_hz / 5.0 and rng.rand() < p_read:
                         if back:
                             read_back = True
                         else:
@@ -701,7 +706,9 @@ def main():
     ap.add_argument('--answer-frame', default='start', choices=['start', 'zone', 'arena'])
     ap.add_argument('--no-visits', action='store_true', help='MOPUP: laps only, no drives to single cards')
     ap.add_argument('--direct-exit', action='store_true', help='exit straight to the gate, not along the lap')
-    ap.add_argument('--route-inspect', default='none', choices=['cheap', 'none', 'always'])
+    ap.add_argument('--route-inspect', default='', choices=['', 'cheap', 'none', 'always'],
+                    help="stop for cards on the route (default: car.yaml's, else none)")
+    ap.add_argument('--cheap-dist', type=float, default=0.0, help="route_inspect cheap: cards closer than this")
     ap.add_argument('--gates', default='corners', choices=['corners', 'midpoints'])
     ap.add_argument('--mid-pull', type=float, default=0.0)
     ap.add_argument('--steering', default='three_value', choices=['three_value', 'duty', 'proportional'])
@@ -732,6 +739,11 @@ def main():
     ap.add_argument('--mission', default='new', choices=['new', 'old'],
                     help='new: revisit/recheck/search until all cards; old: the earlier inspect rules')
     ap.add_argument('--recog-wrong', type=float, default=0.02, help='recognizer: wrong-class rate per read')
+    ap.add_argument('--recog-fy', type=float, default=700.0,
+                    help='recognizer: focal length in px (card px = fy x 0.42 / distance). 700 = 1280 x 720; '
+                         'the car on 7 Dec: ~265 (640 x 360)')
+    ap.add_argument('--recog-hz', type=float, default=2.0,
+                    help='recognizer frames per second (max 5). 7 Dec on the car: ~0.3 while driving')
     ap.add_argument('--wonky', action='store_true', help='badly behaved car: see tools/sim_car.py')
     ap.add_argument('--known-map', action='store_true', help='use the saved course map (KNOWN_MAP.md)')
     ap.add_argument('--shift', type=float, default=0.0, help='rebuilt course: obstacles moved up to this (m)')
