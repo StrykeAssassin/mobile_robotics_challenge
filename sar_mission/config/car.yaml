@@ -284,7 +284,10 @@ board_detector:
     matcher_rate: 2.0           # 7 Dec it managed ~0.3 frames/s while driving (one every ~3 s); the log
                                 # now says the real rate every 30 s ("board_detector: x frames/s ...")
     # ---- time budget (8 Dec; ZED card videos at 640x360: an empty frame in ~1/3 of the time) ----
-    colour_every: 3             # ink-region fallback (frames with no card outline) on every 3rd frame
+    colour_every: 2             # ink-region fallback (frames with no card outline) on every 2nd frame
+    min_card_px: 25             # smallest card outline searched for (was 40 = ~2.8 m at 640x360). ZED card
+                                # videos at 640x360, share of frames read, 40 px vs 25 px (with colour_every 2):
+                                # 2.8-3.7 m 41 -> 82%, 3.7-5.6 m 4 -> 29%; 0 wrong classes, 0 cards on an empty court
     feature_every: 2            # full-frame ORB search on every 2nd frame
     region_budget: 2            # look + depth-proposal + ink-region searches per frame, all together
     refine_from: 0.45           # outlines scoring below this are not refined (floor patches); was 0.3

@@ -93,7 +93,7 @@ class BoardDetector(Node):
         # search ran on every one of them, plus up to 2 look and 2 depth region searches (each a
         # template search, ~1-2 s on the Jetson). Now the fallbacks take turns and the region searches
         # share one budget; the newest frame is always the one processed.
-        self.colour_every = max(1, int(U.param(self, 'colour_every', 3)))
+        self.colour_every = max(1, int(U.param(self, 'colour_every', 2)))
         self.feature_every = max(1, int(U.param(self, 'feature_every', 2)))
         self.region_budget = max(0, int(U.param(self, 'region_budget', 2)))
         self.use_horizon = bool(U.param(self, 'use_horizon', True))
@@ -109,8 +109,11 @@ class BoardDetector(Node):
                     # refine_from 0.45 (was 0.3): pale floor patches score 0.3-0.6 and each one was refined
                     # (~100 template matches); ZED card videos: 212 vs 214 of 564 frames read, the empty
                     # court in half the time
+                    # min_card_px 25 (was 40): at 640x360 a card is ~37 px at 3 m, so outlines under 40 px
+                    # (beyond ~2.8 m) were never looked for and only the ink-region fallback reached them
                     self.matcher = CardRecognizer(ref_dir, min_score=float(U.param(self, 'min_score', 0.60)),
-                                                  refine_from=float(U.param(self, 'refine_from', 0.45)))
+                                                  refine_from=float(U.param(self, 'refine_from', 0.45)),
+                                                  min_px=int(U.param(self, 'min_card_px', 25)))
                 else:      # the older ORB-only matcher
                     self.matcher = CardMatcher(ref_dir, min_inliers=int(U.param(self, 'match_min_inliers', 15)))
                 self.get_logger().info('card %s: %d reference cards from %s' % (
@@ -335,7 +338,7 @@ class BoardDetector(Node):
                 continue
             u, v = cx + fx * p[0] / p[2], cy + fy * p[1] / p[2]
             hp = fy * self.card_h / p[2]
-            if hp < 40 or not (-0.2 * hp < u < w + 0.2 * hp) or not (0 < v < h):
+            if hp < getattr(self.matcher, 'min_px', 40) or not (-0.2 * hp < u < w + 0.2 * hp) or not (0 < v < h):
                 continue
             if any(it['bbox'][0] <= u <= it['bbox'][2] and it['bbox'][1] <= v <= it['bbox'][3] for it in items):
                 continue                                  # already seen in this frame
