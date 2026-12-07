@@ -154,11 +154,19 @@ localizer:
     court_walls: false          # true: with no prior_map, correct drift against the court's four walls
                                 # (sim, wonky car: position error 0.2-0.5 -> 0.03-0.15 m; same score).
                                 # Needs the right start_corner (the start check says)
+    # 8 Dec: tuned by replaying the 4 + 7 Dec drives (car_data_1207/analysis/review/sweep_localizer.py).
+    # Share of all scan beams on the map while driving, 12 drives x 3 seeds: 0.34 with the old values
+    # (0.12 m, 4 deg, 0.04 m, 0.8 deg, sigma 0.12, hold 0.35, 4.5 m) -> 0.44 with these, ~1% of a Jetson
+    # core. More particles, more beams or stacking scans added < 0.02 more.
     n_particles: 300
-    sigma_hit: 0.12             # m: how close a scan point must be to a mapped obstacle to count
+    sigma_hit: 0.18             # m: how close a scan point must be to a mapped obstacle to count (was 0.12)
     z_hit: 0.75                 # the rest is 'unexplained' (cards, moved pieces): rebuilt course
-    max_step: 0.04              # m of correction per update (never looks like a jump)
-    min_explained: 0.35         # hold the correction if less of the scan matches the map
+    update_dist: 0.03           # m driven between corrections (was 0.12): every scan while moving
+    update_angle_deg: 1.0       # ... or turned (was 4)
+    max_step: 0.15              # m of correction per update (was 0.04: a 0.3 m error took 1.5 m of driving)
+    max_turn_deg: 3.0           # deg of correction per update (was 0.8)
+    min_explained: 0.2          # hold the correction if less of the scan matches the map (was 0.35)
+    max_range: 6.0              # m of each beam used (was 4.5; depth_scan's range_max is 6)
 
 map_diff:
   ros__parameters:

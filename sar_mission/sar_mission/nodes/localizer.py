@@ -81,9 +81,12 @@ class Localizer(Node):
         self.raw_hist = deque(maxlen=60)          # (stamp, raw pose): ~4 s of ZED odometry
         self.zone_logged = {}
         names = ['n_particles', 'init_xy_std', 'sigma_hit', 'z_hit', 'max_range', 'beam_step', 'temperature',
-                 'max_step', 'max_spread', 'min_explained', 'jump_threshold', 'jump_speed']
+                 'max_step', 'max_spread', 'min_explained', 'jump_threshold', 'jump_speed', 'update_dist']
         d = LocalizerParams()
         kw = dict((n, type(getattr(d, n))(U.param(self, n, getattr(d, n)))) for n in names)
+        # angles in degrees in car.yaml
+        for n in ('update_angle', 'max_turn'):
+            kw[n] = math.radians(float(U.param(self, n + '_deg', math.degrees(getattr(d, n)))))
         self.enabled = self.prior is not None
         self.loc = MapLocalizer(self.prior, self.arena, LocalizerParams(**kw)) if self.enabled else None
         self.guard = None
