@@ -19,6 +19,7 @@ from std_msgs.msg import String
 
 from ..core.floor import (TiltBuffer, depth_to_points, fit_floor, fixed_floor_plane, missing_depth_fraction,
                           plane_support, pseudo_scan, tilt_from_quaternion)
+from ..core.stamps import ClockStep
 from . import ros_utils as U
 
 
@@ -53,6 +54,7 @@ class DepthScan(Node):
         self.imu_missed = 0
         if self.floor_mode == 'fixed' and bool(U.param(self, 'floor_from_imu', True)):
             self.tilt = TiltBuffer()
+            self.imu_clock = ClockStep()       # 7 Dec: the IMU stamps can step up to ~1 s ahead mid-run
             self.create_subscription(Imu, U.param(self, 'imu_topic', '/zed/zed_node/imu/data'), self.on_imu,
                                      U.SENSOR_QOS)
         self.last = 0.0
@@ -74,7 +76,7 @@ class DepthScan(Node):
     def on_imu(self, msg):
         q = msg.orientation
         p, r = tilt_from_quaternion(q.x, q.y, q.z, q.w)
-        self.tilt.add(msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec, p, r)
+        self.tilt.add(self.imu_clock(msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec, U.now_sec(self)), p, r)
 
     def on_depth(self, msg):
         now = U.now_sec(self)

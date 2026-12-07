@@ -32,6 +32,7 @@ from ..core.geometry import Pose2D, quat_from_yaw
 from ..core.localizer import (LocalizerParams, MapLocalizer, compose, find_start_corner, fit_start_pose, inverse,
                               relative, start_corner_scores)
 from ..core.scan_utils import Scan
+from ..core.stamps import ClockStep
 from ..core.tracking_check import OdomGuard, TrackingCheck, expected_wall_side, wall_side
 from . import ros_utils as U
 
@@ -78,6 +79,8 @@ class Localizer(Node):
                                 z_tol=float(U.param(self, 'guard_z_tol', 0.10)),
                                 hold=float(U.param(self, 'guard_hold', 2.0)))
             self.guard = OdomGuard(Pose2D, chk, v_max=float(U.param(self, 'guard_v_max', 0.6)))
+            self.imu_clock = ClockStep()
+            self.imu_steps_logged = 0
             self.create_subscription(Imu, U.param(self, 'imu_topic', '/zed/zed_node/imu/data'), self.on_imu,
                                      U.SENSOR_QOS)
         self.ok_pub = self.create_publisher(Bool, '/sar/tracking_ok', U.RELIABLE_QOS)
@@ -126,7 +129,13 @@ class Localizer(Node):
         self.get_logger().info('localizer ready (start %s)' % self.arena.start)
 
     def on_imu(self, msg):
-        self.guard.add_gyro(msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec, msg.angular_velocity.z)
+        # the IMU's stamps can step up to ~1 s ahead of the odometry's mid-run (7 Dec): take the step out
+        t = self.imu_clock(msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec, U.now_sec(self))
+        if self.imu_clock.steps != self.imu_steps_logged:
+            self.imu_steps_logged = self.imu_clock.steps
+            self.get_logger().warn('IMU stamps stepped: now %.2f s off the odometry clock, corrected'
+                                   % self.imu_clock.correction)
+        self.guard.add_gyro(t, msg.angular_velocity.z)
 
     def on_odom(self, msg):
         raw, _ = U.pose_from_odom(msg)
