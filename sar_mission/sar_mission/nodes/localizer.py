@@ -97,6 +97,9 @@ class Localizer(Node):
         self.fit_min = float(U.param(self, 'start_fit_min', 0.6))      # fraction of beams on the map at the fit
         self.fit_gain = float(U.param(self, 'start_fit_gain', 0.1))    # ... and this much better than the mark
         self.fit_range = float(U.param(self, 'start_fit_range', 0.45))  # m searched round the mark
+        # start_fit_apply false (7 Dec): the car is squared on a known mark (the zone's inner corner), so the
+        # run starts exactly on the course file's mark; the fit is only a check, logged
+        self.fit_apply = bool(U.param(self, 'start_fit_apply', True))
         self.fit_buf = []
         self.fit_n = 0
         self.fit_pose = None
@@ -104,7 +107,7 @@ class Localizer(Node):
         self.map_correction = bool(U.param(self, 'map_correction', True))
         # scan matching while driving only when the start fit was poor: at or above this fraction of beams
         # on the map at the start, the run goes on the (guarded) ZED odometry from the fitted start pose
-        # (0 = always correct while driving, above 1 = never)
+        # (0 = always correct while driving; map_correction false = never)
         self.moving_fit_threshold = float(U.param(self, 'moving_fit_threshold', 0.8))
         self.fit_frac = None
         self.moving_mode_logged = False
@@ -199,6 +202,9 @@ class Localizer(Node):
             return
         p, best, nom = fit_start_pose(self.prior, self.fit_buf, self.arena.start, (self.offset[0], self.offset[1]),
                                       xy_range=self.fit_range)
+        if not self.fit_apply:
+            self.check_mark(p, best, nom)
+            return
         if p is None or best < self.fit_min or best - nom < self.fit_gain:
             if self.fit_pose is None:
                 self.fit_frac = nom
@@ -218,10 +224,33 @@ class Localizer(Node):
                                    % (p.x, p.y, math.degrees(p.yaw), math.hypot(p.x - s.x, p.y - s.y), s.x, s.y,
                                       100 * best, 100 * nom))
 
+    def check_mark(self, p, best, nom):
+        """Trust the mark: start exactly on it; say how well the scans agree, and warn if they put the
+        car somewhere else (placed wrongly, or the wrong start colour)."""
+        s = self.arena.start
+        if self.fit_pose is None:
+            self.loc.set_pose(self.raw, s)
+            self.fit_pose = s
+            self.fit_frac = nom
+        off = math.hypot(p.x - s.x, p.y - s.y) if p is not None else 0.0
+        key = (round(off, 1), round(nom, 1))
+        if key == getattr(self, '_mark_logged', None):
+            return
+        self._mark_logged = key
+        far = p is not None and best - nom >= self.fit_gain and (off > 0.15 or abs(p.yaw - s.yaw) > math.radians(4))
+        if far:
+            self.get_logger().warn('START CHECK: the run starts ON the %s mark (%.2f, %.2f), but the scans fit best '
+                                   '%.2f m away at (%.2f, %.2f) %+.0f deg (%.0f%% of beams there, %.0f%% on the mark). '
+                                   'Is the car squared on the mark, and is start_corner the right colour?'
+                                   % (self.corner, s.x, s.y, off, p.x, p.y, math.degrees(p.yaw), 100 * best, 100 * nom))
+        else:
+            self.get_logger().info('START CHECK OK: on the %s mark (%.2f, %.2f), %.0f%% of beams on the map'
+                                   % (self.corner, s.x, s.y, 100 * nom))
+
     def correct_while_moving(self):
         """Scan matching once the car drives: only if the start fit explained under moving_fit_threshold
         of the beams (or there was no start fit)."""
-        on = self.fit_frac is None or self.fit_frac < self.moving_fit_threshold
+        on = self.moving_fit_threshold <= 0 or self.fit_frac is None or self.fit_frac < self.moving_fit_threshold
         if not self.moving_mode_logged:
             self.moving_mode_logged = True
             if on:
@@ -253,7 +282,8 @@ class Localizer(Node):
                 'each corner: %s' % (corner, '' if sure else ' (UNSURE: the mission will not start; square the car '
                                      'in its zone and relaunch, or give start_corner:=%s)' % corner,
                                      p.x, p.y, math.degrees(p.yaw), math.hypot(p.x - m.x, p.y - m.y), text))
-        self.loc.set_pose(self.raw, p)
+        # trust the mark (start_fit_apply false): exactly on the found corner's mark
+        self.loc.set_pose(self.raw, p if self.fit_apply else self.marks[corner])
         self.fit_pose = p
         self.fit_frac = best
         if (corner, sure) != self.published:

@@ -123,9 +123,12 @@ localizer:
                                 # start_fit_range of the mark). 4 Dec: the car stood ~0.2 m off the mark every time
     start_fit_range: 0.2        # 7 Dec: the car is squared in the zone's inner corner now (was 0.45 for a by-eye
                                 # placement); a small range can't jump to a wrong fit
+    start_fit_apply: false      # 7 Dec: start exactly ON the course file's mark (Modelar map coordinates); the fit
+                                # is only a check (START CHECK warns if the scans put the car > 0.15 m away)
     map_correction: true        # false = ZED odometry only (jumps removed) from the fitted start, no scan matching
-    moving_fit_threshold: 0.8   # 6 Dec: scan matching while driving only if the start fit put < 80% of the beams on
-                                # the map; at or above, the ZED odometry (jumps removed) from the fitted start
+    moving_fit_threshold: 0.0   # 0 = scan matching against the map all the way round the route (7 Dec: with 0.8
+                                # the 13:14 run went ZED-only and was 1.3 m off by the end). 0.8 = only if the start
+                                # check put < 80% of the beams on the map
     raw_odom_topic: "/zed/zed_node/odom"
     raw_odom_frame: "odom"
     map_frame: "sar_map"
