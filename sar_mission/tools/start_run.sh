@@ -1,8 +1,17 @@
 #!/bin/bash
 # Start the mission (terminal T3): asks for the start box colour, says where to put the car, then
 # launches car.launch.py with start_corner set. Extra arguments go to the launch, e.g.
-#   ~/mobile_robotics_challenge/sar_mission/tools/start_run.sh test_mode:=true detector:=false
+#   ~/mobile_robotics_challenge/sar_mission/tools/start_run.sh zed_profile:=pub_full
+# (do not add detector:=false for a real run: no card can be read without it; 7 Dec 13:14 had it off)
 # Or skip the question: START_COLOUR=yellow ~/mobile_robotics_challenge/sar_mission/tools/start_run.sh
+for a in "$@"; do
+  case "$(echo "$a" | tr '[:upper:]' '[:lower:]')" in
+    detector:=false|detector:=0|detector:=no)
+      echo "!! detector:=false: the card detector will NOT run, so no card can be read this run."
+      read -r -p "   Type 'yes' to start without it (anything else stops): " OK
+      [ "$OK" = "yes" ] || { echo "Stopped. Start again without detector:=false."; exit 1; } ;;
+  esac
+done
 C="${START_COLOUR:-}"
 while true; do
   if [ -z "$C" ]; then

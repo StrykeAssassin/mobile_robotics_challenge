@@ -104,6 +104,8 @@ def _nodes(context):
         nodes.append(Node(package='sar_mission', executable='map_diff', parameters=p, output='both'))
     if det:
         nodes.append(Node(package='sar_mission', executable='board_detector', parameters=p, output='both'))
+    else:
+        print('[car.launch] !! detector:=false: board_detector is NOT started, no card can be read this run')
     for exe in ('target_tracker', 'exit_detector') + (() if manual else ('path_planner', 'local_driver')):
         nodes.append(Node(package='sar_mission', executable=exe, parameters=p, output='both'))
     if manual:

@@ -70,6 +70,33 @@ def bag_stats(bag_dir):
     out['zed_odom_hz'] = hz([t for t in times('/zed/zed_node/odom') if t >= a])
     det = [t for t, s in strings('/sar/detections') if t >= a and '"probs"' in s]   # classified card reads
     out['det_per_min'] = round(60.0 * len(det) / max(1.0, b - a), 1)
+    # the card detector's own messages (map_diff also publishes on /sar/detections, in frame sar_map):
+    # one per processed camera frame, so their rate is its real frame rate
+    cam, reads, backs, classes = [], 0, 0, {}
+    for t, s in strings('/sar/detections'):
+        if t < a:
+            continue
+        try:
+            j = json.loads(s)
+        except ValueError:
+            continue
+        if j.get('frame') == 'sar_map':
+            continue
+        cam.append(t)
+        for it in j.get('items', []):
+            if it.get('back'):
+                backs += 1
+            elif it.get('probs'):
+                reads += 1
+                c = max(it['probs'], key=it['probs'].get)
+                classes[c] = classes.get(c, 0) + 1
+    out['card_frames'] = len(cam)
+    out['card_frames_per_s'] = round(len(cam) / max(1.0, b - a), 2)
+    gaps = [y - x for x, y in zip(cam, cam[1:])]
+    out['card_frame_gap_max_s'] = round(max(gaps), 1) if gaps else ''
+    out['card_reads'] = reads
+    out['card_backs'] = backs
+    out['card_classes'] = ' '.join('%s:%d' % kv for kv in sorted(classes.items()))
     ex, hold, n, jumps, zones = [], 0, 0, 0, 0
     for t, s in strings('/sar/loc_status'):
         if t < a:
@@ -193,6 +220,12 @@ def main():
         w.writeheader()
         w.writerows(rows)
     print('  -> %s (%d runs)' % (path, len(rows)))
+    if row.get('card_frames') == 0 and row.get('drive_secs', 0):
+        print('\n  !! THE CARD DETECTOR DID NOT RUN: no card could be read this run.'
+              '\n  !! Start without detector:=false (7 Dec 13:14: the full run had it off).')
+    elif row.get('card_frames') and row.get('card_frames_per_s', 0) < 0.5:
+        print('\n  ! card detector slow: %.2f frames/s (want >= 1); see the board_detector lines in the log'
+              % row['card_frames_per_s'])
 
 
 if __name__ == '__main__':
