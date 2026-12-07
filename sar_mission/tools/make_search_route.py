@@ -169,18 +169,25 @@ class Court:
         m = args.zone_margin
         for (x0, y0, x1, y1) in self.zones:
             ok &= ~((XX > x0 - m) & (XX < x1 + m) & (YY > y0 - m) & (YY < y1 + m))
+        clear, near = np.ones_like(ok), np.ones_like(ok)
         for (px, py) in self.outline:
-            ok &= np.hypot(XX - px, YY - py) >= args.piece_clear
-        self.legal_grid = ok
+            d = np.hypot(XX - px, YY - py)
+            clear &= d >= args.piece_clear
+            near &= d >= args.start_piece_clear
+        self.legal_grid = ok & clear
+        self.piece_grid = near           # leaving the start zone: walls and zones relaxed, pieces kept clear
 
-    def legal(self, x, y):
+    def legal(self, x, y, grid=None):
+        grid = self.legal_grid if grid is None else grid
         i, j = int(round(x / self.g)), int(round(y / self.g))
-        return 0 <= i < self.legal_grid.shape[0] and 0 <= j < self.legal_grid.shape[1] and self.legal_grid[i, j]
+        return 0 <= i < grid.shape[0] and 0 <= j < grid.shape[1] and grid[i, j]
 
     def path_ok(self, pts, from_start=False):
         o = self.args.overshoot
         for (x, y, h, s) in pts:
             if from_start and math.hypot(x - self.start.x, y - self.start.y) < 1.2:
+                if not self.legal(x, y, self.piece_grid):
+                    return False
                 continue
             if not self.legal(x, y):
                 return False
@@ -359,6 +366,8 @@ def main():
     ap.add_argument('--piece-clear', type=float, default=0.35)
     ap.add_argument('--wall-clear', type=float, default=0.45)
     ap.add_argument('--zone-margin', type=float, default=0.25)
+    ap.add_argument('--start-piece-clear', type=float, default=0.25,
+                    help='leaving the start zone: this close to pieces (car half-width 0.15 + 0.10 m)')
     ap.add_argument('--overshoot', type=float, default=0.0,
                     help='on curves, the line this much wider (the car turning late) must be legal too (m)')
     ap.add_argument('--grid', type=float, default=0.35, help='viewpoint grid (m)')

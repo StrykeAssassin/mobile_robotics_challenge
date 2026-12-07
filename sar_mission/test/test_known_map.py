@@ -231,11 +231,19 @@ def test_squash_course_file_from_the_scan():
     assert corner_for('yellow', c) == 'SW' and corner_for('Red', c) == 'NW' and corner_for('ne', c) == 'NE'
     with pytest.raises(ValueError):
         corner_for('purple', c)
-    # the measured start marks agree with the code's default start poses (heading along the long wall)
+    # start marks (7 Dec): the car squared in its zone's inner corner, heading along the long wall
+    w, h = c['arena_size']
     for k, p in c['starts'].items():
         d = start_pose_from_corner(k, c['arena_size'], 0.75, 'edge')
-        assert abs(p.x - d.x) < 0.05 and abs(p.y - d.y) < 0.05
         assert abs(math.atan2(math.sin(p.yaw - d.yaw), math.cos(p.yaw - d.yaw))) < 0.05
+        if k in ('NE', 'SE'):   # zone centre: pieces sit right in front of their inner corners
+            assert abs(p.x - d.x) < 0.05 and abs(p.y - d.y) < 0.05
+            continue
+        inner_x = 1.5 if p.x < w / 2 else w - 1.5
+        inner_y = 1.5 if p.y < h / 2 else h - 1.5
+        assert abs(abs(p.x - inner_x) - (0.385 / 2 + 0.02)) < 0.02
+        assert abs(abs(p.y - inner_y) - (0.305 / 2 + 0.02)) < 0.02
+        assert abs(p.x - d.x) < 0.75 and abs(p.y - d.y) < 0.75          # still inside the zone
     pm = course_prior(c)
     for o in c['obstacles']:
         assert pm.lookup(o['x'], o['y']) == OCC

@@ -120,7 +120,9 @@ localizer:
   ros__parameters:
     init_xy_std: 0.10           # start-mark placement uncertainty (m, 1 sigma). 4 Dec: 0.15 -> 0.10
     start_fit: true             # 6 Dec: while still at the start, place the car where the scans fit the map (within
-                                # 0.45 m of the mark). 4 Dec: the car stood ~0.2 m off the mark every time
+                                # start_fit_range of the mark). 4 Dec: the car stood ~0.2 m off the mark every time
+    start_fit_range: 0.2        # 7 Dec: the car is squared in the zone's inner corner now (was 0.45 for a by-eye
+                                # placement); a small range can't jump to a wrong fit
     map_correction: true        # false = ZED odometry only (jumps removed) from the fitted start, no scan matching
     moving_fit_threshold: 0.8   # 6 Dec: scan matching while driving only if the start fit put < 80% of the beams on
                                 # the map; at or above, the ZED odometry (jumps removed) from the fitted start

@@ -177,6 +177,9 @@ def run(seed, args, verbose=False):
     world = SimWorld(lay, rng)
     zone = lay.get('zone', 3.0)
     start = start_pose_from_corner(args.corner, lay['arena'], zone / 2.0, 'edge')
+    cs = ((args.course_data or {}).get('starts') or {}).get(str(args.corner).upper())
+    if cs is not None:       # the course file's start mark (7 Dec: the zone's inner corner)
+        start = cs
     arena = L.arena_frame(lay, start)
     small = args.course == 'challenge'
     ring_inset = args.ring_inset if args.ring_inset > 0 else (1.3 if small else 3.0)
