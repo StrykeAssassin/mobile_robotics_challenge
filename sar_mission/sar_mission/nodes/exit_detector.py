@@ -36,7 +36,7 @@ class ExitDetector(Node):
         # 8 Dec: the camera only for the localizer's zone landmarks (no exit votes, no mats map)
         self.zone_points = bool(U.param(self, 'zone_points', False))
         self.zone_colours = [str(c).lower() for c in U.param(self, 'zone_colours', ['yellow', 'blue', 'green'])]
-        self.base_frame = U.param(self, 'base_frame', 'base_link')
+        self.base_frame = U.param(self, 'base_frame', 'zed_camera_link')
         self.zone_max_points = int(U.param(self, 'zone_max_points', 80))
         self.step = int(U.param(self, 'pixel_step', 4))
         self.s_min = int(U.param(self, 's_min', 115))

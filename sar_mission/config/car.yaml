@@ -247,7 +247,7 @@ exit_detector:
     zone_points: true           # 8 Dec: the camera finds the corner zones' tape (floor pixels of zone_colours) for the
                                 # localizer's zone landmarks only: no exit votes, no mats map (use_camera below)
     zone_colours: ["yellow", "blue", "green"]   # not red: the court's floor lines and the cones' tape are red too
-    base_frame: "base_link"     # frame of the ZED odometry's car pose (its child_frame_id)
+    base_frame: "zed_camera_link"   # frame of the ZED odometry's car pose (the wrapper's "Base" frame, 4 Dec log)
     use_camera: false           # 2 Dec: true read the squash court's red floor lines and the red tape round the
                                 # cones as red exit zones (86 "red" votes in one run; picked red with no star) and
                                 # costs CPU. The zone colours come from the course file; stars still arrive from
