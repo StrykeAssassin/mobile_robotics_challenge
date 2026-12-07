@@ -15,7 +15,7 @@
     start_inset: 0.75           # car at the centre of the 1.5 x 1.5 m start zone
     # ---- camera on the car: the ONE place for these (depth_scan, board_detector, and
     # mapping.launch.py, which loads this file before mapping.yaml) ----
-    camera_height: 0.13         # MEASURE: lens centre above the floor
+    camera_height: 0.133        # MEASURE: lens centre above the floor. 7 Dec, monitor mounted: 13.3 cm
     floor_mode: "fixed"         # glossy floors: the RANSAC fit locks onto reflections ("fit" = old behaviour)
     floor_from_imu: true        # fixed plane tilted by the ZED IMU's pitch/roll at each frame. 2 Dec: pitch swung
                                 # -7.9..-4.0 deg (braking, reverse jolt); 44% of the driver's obstacle stops had
