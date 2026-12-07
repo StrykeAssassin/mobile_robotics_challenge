@@ -32,7 +32,7 @@ from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, Image
 from std_msgs.msg import String
 
-from ..core.perception import card_regions, encode_detections, horizon_fn, standing_objects
+from ..core.perception import card_regions, encode_detections, horizon_fn, standing_card, standing_objects
 from . import ros_utils as U
 
 TARGETS = ('SAFE', 'INJURED', 'HOSTAGE', 'THREAT')
@@ -98,9 +98,10 @@ class BoardDetector(Node):
         self.region_budget = max(0, int(U.param(self, 'region_budget', 2)))
         self.use_horizon = bool(U.param(self, 'use_horizon', True))
         self.horizon_margin = float(U.param(self, 'horizon_margin', 0.12))
+        self.back_depth_check = bool(U.param(self, 'back_depth_check', True))
         self.n_frames = 0
         self.latest = None
-        self.stats = {'frames': 0, 'busy': 0.0, 'faces': 0, 'backs': 0, 'age': 0.0}
+        self.stats = {'frames': 0, 'busy': 0.0, 'faces': 0, 'backs': 0, 'backs_dropped': 0, 'age': 0.0}
         if bool(U.param(self, 'use_matcher', True)):
             ref_dir = os.path.expanduser(str(U.param(self, 'card_refs', '') or self._default_refs()))
             try:
@@ -235,9 +236,10 @@ class BoardDetector(Node):
             self.get_logger().warn('board_detector: no frames processed in 30 s (is the camera publishing?)')
             return
         self.get_logger().info(
-            'board_detector: %.2f frames/s, %.2f s per frame, frame age %.2f s; faces %d, backs %d%s'
-            % (s['frames'] / 30.0, s['busy'] / s['frames'], s['age'] / s['frames'], s['faces'], s['backs'],
-               '' if self.net is not None else ' [no detector model: recognizer only]'))
+            'board_detector: %.2f frames/s, %.2f s per frame, frame age %.2f s; faces %d, backs %d (+%d dropped '
+            'by the depth check)%s' % (s['frames'] / 30.0, s['busy'] / s['frames'], s['age'] / s['frames'],
+                                       s['faces'], s['backs'], s['backs_dropped'],
+                                       '' if self.net is not None else ' [no detector model: recognizer only]'))
         for k in s:
             s[k] = 0 if isinstance(s[k], int) else 0.0
 
@@ -252,6 +254,21 @@ class BoardDetector(Node):
             fx, fy, cx, cy = self.depth_K
             K = (fx * sx, fy * sy, cx * sx, cy * sy)
         return horizon_fn(self.floor, K) if K is not None else None
+
+    def _check_backs(self, items, img_shape):
+        """Drop backs the depth image says are not an upright card (floor patches, box sides)."""
+        if not self.back_depth_check or self.depth is None or self.depth_K is None:
+            return items
+        fx, fy = self.depth_K[0], self.depth_K[1]
+        scale = (self.depth.shape[1] / float(img_shape[1]), self.depth.shape[0] / float(img_shape[0]))
+        out = []
+        for it in items:
+            if it.get('back') and standing_card(self.depth, it['bbox'], fx, fy, scale=scale,
+                                                card_h=self.card_h) is False:
+                self.stats['backs_dropped'] += 1
+                continue
+            out.append(it)
+        return out
 
     def _matcher_only(self, msg, now):
         """No detector model: find and classify cards with the recognizer (or ORB matcher) alone."""
@@ -276,6 +293,7 @@ class BoardDetector(Node):
                 break
             items += fn(img, msg.header.frame_id, now, items, budget)
             budget -= self._searched          # regions the call actually searched
+        items = self._check_backs(items, img.shape)
         self.stats['faces'] += sum(1 for it in items if it.get('probs'))
         self.stats['backs'] += sum(1 for it in items if it.get('back'))
         self.pub.publish(String(data=encode_detections(now, msg.header.frame_id, items,

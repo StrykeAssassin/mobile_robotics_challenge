@@ -52,6 +52,10 @@ class TargetTrackerNode(Node):
         self.good_conf = float(U.param(self, 'good_conf', 0.8))
         self.recheck = bool(U.param(self, 'recheck', True))
         self.min_board_px = int(U.param(self, 'min_board_px', 18))
+        # card backs (blank boards) from board_detector. 7 Dec: almost all were pale floor patches and box
+        # sides, and one "back" keeps a track out of the guessed answers and sends a revisit to the wrong
+        # side. Off until the detector's back checks are confirmed on recorded frames.
+        self.use_backs = bool(U.param(self, 'use_backs', True))
         self.csv_path = os.path.expanduser(U.param(self, 'csv_path', '~/sar_run/tracks.csv'))
         self.answer_path = os.path.expanduser(U.param(self, 'answer_file', '~/sar_run/answer.csv'))
         self.answer_header = bool(U.param(self, 'answer_header', True))
@@ -201,6 +205,8 @@ class TargetTrackerNode(Node):
         return None
 
     def _add(self, xy, robot_xy, probs, normal, back, star=None):
+        if back and not self.use_backs:
+            return
         ax, ay = self.arena.to_arena(xy[0], xy[1])
         if not self.arena.inside(ax, ay, margin=0.3):
             return            # geofence: ignore people/boards outside the arena

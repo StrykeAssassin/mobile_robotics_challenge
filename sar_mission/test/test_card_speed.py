@@ -1,4 +1,4 @@
-"""Card recognition on the car's time budget (8 Dec): horizon filter, fallback switches."""
+"""Card recognition on the car's time budget (8 Dec): horizon filter, back checks, fallback switches."""
 import glob
 import math
 import os
@@ -6,7 +6,7 @@ import os
 import numpy as np
 import pytest
 
-from sar_mission.core.perception import horizon_fn
+from sar_mission.core.perception import horizon_fn, standing_card
 
 CARDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'cards')
 K360 = (265.0, 265.0, 320.0, 180.0)          # ~ the ZED's left camera at 640 x 360
@@ -35,6 +35,21 @@ def test_horizon_is_where_a_standing_card_crosses():
         return 180.0 + 265.0 * yc / zc
     top, bottom = project(0.42 - 0.133, 2.0), project(-0.133, 2.0)
     assert top < row(320.0) < bottom
+
+
+def test_standing_card_depth_check():
+    fy = 265.0
+    depth = np.full((360, 640), np.nan, np.float32)
+    # an upright card 2 m away: fy * 0.42 / 2 = 56 px tall, same depth top to bottom
+    depth[150:206, 100:140] = 2.0
+    assert standing_card(depth, [100, 150, 140, 206], fy, fy) is True
+    # a pale floor patch seen from 13 cm up: the top of the box is much further away than the bottom
+    depth[250:300, 300:340] = np.linspace(3.5, 1.2, 50)[:, None]
+    assert standing_card(depth, [300, 250, 340, 300], fy, fy) is False
+    # card-like and upright, but far too small for that distance (a white strip on a box 1 m away)
+    depth[50:70, 500:510] = 1.0
+    assert standing_card(depth, [500, 50, 510, 70], fy, fy) is False
+    assert standing_card(depth, [400, 10, 440, 60], fy, fy) is None             # no depth: no verdict
 
 
 @pytest.fixture(scope='module')
@@ -67,6 +82,16 @@ def test_horizon_filter_drops_outlines_wholly_below_it(recognizer):
     assert any(r.cls == 'THREAT' for r in recognizer.find_all(img, colour_regions=False, features=False))
     found = recognizer.find_all(img, colour_regions=False, features=False, horizon=lambda u: 200.0)
     assert not found
+
+
+def test_backs_must_be_card_shaped():
+    from sar_mission.core.card_recognizer import _back_shaped
+    square = np.float32([[0, 0], [50, 0], [50, 50], [0, 50]])
+    upright = np.float32([[0, 0], [40, 0], [40, 56], [0, 56]])
+    sliver = np.float32([[0, 0], [10, 0], [10, 60], [0, 60]])
+    assert _back_shaped(upright)
+    assert not _back_shaped(square)              # box faces, square floor patches (7 Dec)
+    assert not _back_shaped(sliver)
 
 
 def test_fallback_switches(recognizer):

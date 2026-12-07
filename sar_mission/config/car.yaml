@@ -231,6 +231,8 @@ target_tracker:
     use_depth: true
     depth_topic: "/zed/zed_node/depth/depth_registered"
     camera_info_topic: "/zed/zed_node/depth/camera_info"
+    use_backs: false            # 8 Dec: ignore card backs (7 Dec they were floor patches and box sides); true
+                                # once the frames recorded in ~/run_logs show the detector's backs are real
     use_zed_objects: false      # true = ZED person detection as a backup position source
     csv_path: "~/sar_run/tracks.csv"      # every track, for debugging
     # ---- what the judges read (scoring sheet 3.4 and 3.6) ----
@@ -284,6 +286,7 @@ board_detector:
     refine_from: 0.45           # outlines scoring below this are not refined (floor patches); was 0.3
     use_horizon: true           # drop outlines wholly below the floor's horizon (from /sar/floor)
     horizon_margin: 0.12        # x image height of slack for pitch error (~9 deg)
+    back_depth_check: true      # a card back must be upright and card-sized in the depth image
     look_at_targets: true       # also classify known-but-unconfirmed cards projected into the image
     look_rate: 2.0
     look_max: 2                 # regions per frame and per source, within region_budget (each ~1-2 s on the Jetson)

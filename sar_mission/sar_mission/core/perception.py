@@ -145,6 +145,40 @@ def standing_objects(depth, fx, fy, cx, cy, plane, step=2, h_min=0.06, h_top_min
     return out
 
 
+def standing_card(depth, bbox, fx, fy, scale=(1.0, 1.0), card_h=0.42, max_slope=0.25, size_tol=(0.55, 1.6),
+                  min_valid=8):
+    """Does the depth image show an upright card-sized board in this box? True / False, or None when
+    the depth there is missing (no evidence either way).
+
+    Upright: the median depth of the box's upper third and lower third differ by less than max_slope x
+    their mean (the floor seen from 0.13 m up recedes fast: a floor patch's top is much further away).
+    Card-sized: the box is fy * card_h / depth px tall, within size_tol (leaning or partly hidden cards
+    look shorter). Used on card backs, which carry no print to confirm them.
+    bbox: colour-image pixels; scale: colour -> depth pixels; fx, fy: the depth image's."""
+    sx, sy = scale
+    x1, y1, x2, y2 = bbox[0] * sx, bbox[1] * sy, bbox[2] * sx, bbox[3] * sy
+    w, h = x2 - x1, y2 - y1
+    if w < 2 or h < 3:
+        return None
+    u0, u1 = int(max(0, x1 + 0.2 * w)), int(min(depth.shape[1], x2 - 0.2 * w))
+
+    def band(a, b):
+        v0, v1 = int(max(0, y1 + a * h)), int(min(depth.shape[0], y1 + b * h))
+        if u1 <= u0 or v1 <= v0:
+            return None
+        p = depth[v0:v1, u0:u1].astype(np.float32)
+        p = p[np.isfinite(p) & (p > 0.05)]
+        return float(np.median(p)) if p.size >= min_valid else None
+    top, bot = band(0.1, 0.4), band(0.6, 0.9)
+    if top is None or bot is None:
+        return None
+    z = 0.5 * (top + bot)
+    if abs(top - bot) > max_slope * z:
+        return False
+    expect = fy * card_h / z            # depth-image pixels, like h
+    return size_tol[0] <= h / expect <= size_tol[1]
+
+
 def horizon_fn(plane, K):
     """The floor's horizon in the image, as a function u -> image row v (None if the plane is unusable).
 

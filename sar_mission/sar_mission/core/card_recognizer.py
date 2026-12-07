@@ -416,7 +416,8 @@ class CardRecognizer(object):
         for q in quads:
             r = self._quick(img, q)
             if r is None:
-                backs.append(order_corners(q))
+                if _back_shaped(q):
+                    backs.append(order_corners(q))
             elif r[0].max() >= 0.3:
                 quick.append(r)
         quick.sort(key=lambda r: -r[0].max())
@@ -497,19 +498,22 @@ class CardRecognizer(object):
         return out
 
     def find_all(self, img, max_cards=6, include_backs=False, colour_regions=True, features=True,
-                 horizon=None, top_margin=0.12):
+                 horizon=None, top_margin=0.12, back_margin=0.04):
         """Cards in a whole frame. colour_regions / features: the two fallbacks for frames where no card
         outline was found (the ink-blob region search, ~2/3 of the time on such frames, and one ORB
         feature search); a caller short of time can skip them on some frames.
         horizon: optional u -> image row of the floor's horizon (perception.horizon_fn). A card standing
         on the floor or on an obstacle is taller than the camera, so its top edge is above that row:
         outlines whose top is more than top_margin x image height below it (pale floor patches) are
-        dropped before the costly scoring."""
+        dropped before the costly scoring, and backs must straddle the row (within back_margin)."""
         H = img.shape[0]
         quads = self.find_quads(img)
         if horizon is not None:
             quads = [q for q in quads if _top_above(q, horizon, top_margin * H)]
         keep, backs = self._best(img, quads)
+        if horizon is not None:
+            backs = [q for q in backs if _top_above(q, horizon, back_margin * H)
+                     and _bottom_below(q, horizon, back_margin * H)]
         out = []
         for r in keep[:max_cards]:
             res = self._finish(img, *r)
@@ -661,10 +665,28 @@ def _inside(a, b):
     return inter / max((a[2] - a[0]) * (a[3] - a[1]), 1e-6)
 
 
+# A card's blank back: the outline must look like an upright (1.41) or turned (taller) card. Leaning
+# cards look squat (1.0-1.15), but so do the faces of pale boxes and square floor patches, which were
+# most of the "backs" on 7 Dec (a court video with no cards in it: backs in 90 of 114 frames).
+BACK_ASPECT = (1.15, 3.8)
+
+
+def _back_shaped(q):
+    q = order_corners(q)
+    hgt = (np.linalg.norm(q[3] - q[0]) + np.linalg.norm(q[2] - q[1])) / 2.0
+    wid = (np.linalg.norm(q[1] - q[0]) + np.linalg.norm(q[2] - q[3])) / 2.0
+    return wid > 1.0 and BACK_ASPECT[0] <= hgt / wid <= BACK_ASPECT[1]
+
+
 def _top_above(q, horizon, margin):
     """The quad's top edge is above the horizon row (or less than margin px below it)."""
     q = order_corners(q)
     return min(q[0][1], q[1][1]) <= horizon((q[0][0] + q[1][0]) / 2.0) + margin
+
+
+def _bottom_below(q, horizon, margin):
+    q = order_corners(q)
+    return max(q[2][1], q[3][1]) >= horizon((q[2][0] + q[3][0]) / 2.0) - margin
 
 
 def _card_shaped(q):
