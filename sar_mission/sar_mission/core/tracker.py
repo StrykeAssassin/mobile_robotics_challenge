@@ -104,10 +104,18 @@ class Track(object):
         c, _ = self.best()
         return float(self.psum[ALL_CLASSES.index(c)] / self.n_class_obs)
 
-    def star(self):
-        """Most voted star colour, or None if never read."""
+    def star(self, min_votes=2, min_share=0.2):
+        """Star colour, or None if never read. A colour read at least min_votes times (and on at least
+        min_share of the readings) beats 'none': a star is often missed further away (7 Dec: a green-star
+        card read green 16 times at 1 m and 'none' 22 times at 2 m), but rarely seen where there is none."""
         if not self.star_votes:
             return None
+        n = sum(self.star_votes.values())
+        colours = dict((k, v) for k, v in self.star_votes.items() if k != 'none')
+        if colours:
+            c = max(colours, key=colours.get)
+            if colours[c] >= min_votes and colours[c] >= min_share * n:
+                return c
         return max(self.star_votes, key=self.star_votes.get)
 
 
@@ -266,7 +274,13 @@ class TargetTracker(object):
         if t.best()[0] != 'SAFE':
             return False
         n = sum(t.star_votes.values())
-        return n < min_votes or max(t.star_votes.values()) < min_share * n
+        if n < min_votes:
+            return True
+        colours = [v for k, v in t.star_votes.items() if k != 'none']
+        if t.star() not in (None, 'none'):
+            # settled when the colours agree among themselves ('none' readings are just misses)
+            return max(colours) < min_share * sum(colours)
+        return max(t.star_votes.values()) < min_share * n
 
     def revisit_dir(self, t, offsets_deg=(0, 35, -35, 60, -60)):
         """Direction (unit vector from the card) to look at it from next time, as far as possible

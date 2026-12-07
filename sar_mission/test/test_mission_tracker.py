@@ -147,3 +147,23 @@ def test_mapper_frontiers_and_coverage():
     assert 0.02 < f < 0.2
     fronts = frontier_clusters(g, arena)
     assert fronts                                         # the edge of what we've seen
+
+
+def test_star_colour_beats_missed_stars():
+    # 7 Dec: green read 16 times close up, 'none' 22 times from 2 m: the card has a green star
+    from sar_mission.core.tracker import TargetTracker
+    tr = TargetTracker()
+    for i in range(16):
+        tr.add(float(i), (2.0, 1.0), (1.0, 1.0), probs={'SAFE': 0.9}, star='green')
+    for i in range(22):
+        tr.add(20.0 + i, (2.0, 1.0), (0.0, 1.0), probs={'SAFE': 0.9}, star='none')
+    t = tr.tracks[0] if isinstance(tr.tracks, list) else list(tr.tracks.values())[0]
+    assert t.star() == 'green'
+    assert not tr.star_uncertain(t)
+    # a single stray colour among many 'none' readings does not make a star
+    tr2 = TargetTracker()
+    tr2.add(0.0, (2.0, 1.0), (1.0, 1.0), probs={'SAFE': 0.9}, star='red')
+    for i in range(10):
+        tr2.add(1.0 + i, (2.0, 1.0), (1.0, 1.0), probs={'SAFE': 0.9}, star='none')
+    t2 = tr2.tracks[0] if isinstance(tr2.tracks, list) else list(tr2.tracks.values())[0]
+    assert t2.star() == 'none'
