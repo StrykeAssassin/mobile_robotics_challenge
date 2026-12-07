@@ -250,7 +250,8 @@ class Localizer(Node):
             m = self.marks[corner]
             log = self.get_logger().info if sure else self.get_logger().warn
             log('START CORNER %s%s: car at (%.2f, %.2f) %+.0f deg, %.2f m from the mark. Beams on the map from '
-                'each corner: %s' % (corner, '' if sure else ' (UNSURE: check the car is squared in a start zone)',
+                'each corner: %s' % (corner, '' if sure else ' (UNSURE: the mission will not start; square the car '
+                                     'in its zone and relaunch, or give start_corner:=%s)' % corner,
                                      p.x, p.y, math.degrees(p.yaw), math.hypot(p.x - m.x, p.y - m.y), text))
         self.loc.set_pose(self.raw, p)
         self.fit_pose = p

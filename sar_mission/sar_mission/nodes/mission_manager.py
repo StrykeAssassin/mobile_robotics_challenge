@@ -179,6 +179,13 @@ class MissionManager(Node):
             if corner != start_corner_of(self.arena):
                 self.get_logger().warn('start corner %s reported after the start: ignored' % corner)
             return
+        if not d.get('sure', True):
+            # never drive on a guessed corner: a wrong one sends the car into the walls
+            self.corner_known = False
+            self.get_logger().error('the localizer is NOT SURE which corner this is (best guess %s: %s). The mission '
+                                    'will not start: square the car on its mark and relaunch, or relaunch with '
+                                    'start_corner:=%s' % (corner, d.get('why', ''), corner))
+            return
         self.corner_known = True
         if corner == start_corner_of(self.arena):
             return
