@@ -1,0 +1,14 @@
+# zed_profile:=lite_ultra (9 Dec). lite (images 8/s, IMU 60/s) with ULTRA depth. ULTRA runs on the GPU,
+# which sat at 6-10% on 8 Dec; alone it gave a cleaner start fit (78-82% vs 66%) at no CPU cost.
+# Same as config/zed_override.yaml plus the lines marked PROFILE.
+/**:
+  ros__parameters:
+    general:
+      pub_downscale_factor: 2.0
+      pub_frame_rate: 8.0   # PROFILE
+    sensors:
+      sensors_pub_rate: 60.0   # PROFILE
+    depth:
+      depth_mode: 'ULTRA'   # PROFILE
+    object_detection:
+      od_enabled: false
