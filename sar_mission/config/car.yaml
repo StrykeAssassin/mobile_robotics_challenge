@@ -219,11 +219,9 @@ mission_manager:
     turn_back_on_block: true    # leaving: the way to the exit blocked for wp_block_time -> go round the other way
     expected_cards: 12          # cards on the course: leave early only when all are confirmed (0 = unknown)
     good_conf: 0.8              # confirmed cards below this get one more look, if time allows
-    route_inspect: "cheap"      # 8 Dec: stop briefly for an unread card closer than cheap_dist, roughly ahead.
-                                # Was "none" on the sim's guess that cards read from ~4 m while driving; 7 Dec
-                                # they read only within ~1-2 m, never while driving. Sim, squash court, 6 layouts,
-                                # cards at 640x360: 5.8 -> 7.0 of 12 classes right (score 60 -> 67) at 1 frame/s
-                                # (offline_sim --recog-fy 265 --recog-hz 1 --route-inspect cheap). "none" to undo.
+    route_inspect: "none"       # 8 Dec back to "none": in the sim the brief stops for cards (route_inspect "cheap")
+                                # twice ended with the car wedged against a piece right after an inspection.
+                                # "cheap" = stop for an unread card closer than cheap_dist, roughly ahead
     cheap_dist: 3.0
     revisit_dwell: 3.0          # seconds of looking at a revisit before creeping closer
     creep: 0.5                  # the one fine correction: this much closer (m)
