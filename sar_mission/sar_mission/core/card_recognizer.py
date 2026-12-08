@@ -104,6 +104,9 @@ class CardRecognizer(object):
         import cv2
         self.cv2 = cv2
         self.refine_from = refine_from
+        self.band_len = 41
+        self.band_grow = 0
+        self.band_cut = True        # colour regions also with the floor line cut away (see find_all)
         self.refine_steps = tuple(refine_steps)
         self.refine_passes = int(refine_passes)
         self.min_px = min_px
@@ -445,7 +448,7 @@ class CardRecognizer(object):
                 out.append(r)
         return out, backs
 
-    def colour_regions(self, img, max_regions=3, s_min=70, min_h=14):
+    def colour_regions(self, img, max_regions=3, s_min=70, min_h=14, band_len=None, band_grow=None):
         """Regions that may hold a card whose white edge can't be seen (e.g. a white card leaning on a
         white wall): blobs of coloured ink (the printed figure, the star) on a pale, unsaturated
         surround. Returns [(box, expected card height px)], biggest first, for classify_region."""
@@ -461,7 +464,11 @@ class CardRecognizer(object):
         # printed ink: coloured, or dark against the paper (trousers, hair, outlines)
         ink = (((S > s_min) & (V > 40)) | (V < 0.45 * vbright)).astype(np.uint8) * 255
         # long horizontal dark bands (skirting boards, desk edges, the floor line) are not cards
-        bands = cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((1, 41), np.uint8))
+        band_len = self.band_len if band_len is None else band_len
+        band_grow = self.band_grow if band_grow is None else band_grow
+        bands = cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((1, band_len), np.uint8))
+        if band_grow > 0:           # a card standing on the floor line: cut its figure free of the line
+            bands = cv2.dilate(bands, np.ones((2 * band_grow + 1, 1), np.uint8))
         ink[bands > 0] = 0
         # join a figure's pieces (head, body, legs) into one blob: close more vertically
         ink = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((13, 7), np.uint8))
@@ -523,6 +530,11 @@ class CardRecognizer(object):
             # nothing found by outline: try the most card-like patch of printed ink (one region,
             # ~0.1-0.3 s), e.g. a white card leaning on a white wall
             regions = self.colour_regions(img)
+            if self.band_cut:
+                # also with the floor line cut away: a card standing on the line where the floor meets a
+                # wall merges with it into one wide blob, which is not card-shaped (8 Dec, SAFE at 3 m)
+                regions += [r for r in self.colour_regions(img, band_len=25, band_grow=1)
+                            if all(_iou(r[0], o[0]) < 0.4 for o in regions)]
             if horizon is not None:
                 regions = [(b, hp) for b, hp in regions
                            if b[1] <= horizon((b[0] + b[2]) / 2.0) + top_margin * H]

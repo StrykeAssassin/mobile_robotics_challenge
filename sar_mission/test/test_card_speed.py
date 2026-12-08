@@ -100,3 +100,24 @@ def test_fallback_switches(recognizer):
     a = [r.cls for r in recognizer.find_all(img) if not r.back]
     b = [r.cls for r in recognizer.find_all(img, colour_regions=False, features=False) if not r.back]
     assert a == b == ['THREAT']
+
+
+
+def test_card_on_the_floor_line_is_found(recognizer):
+    """8 Dec, a frame from the car's camera (640 x 360): a SAFE card (green star) 3 m away standing where
+    the floor meets the white wall, ~38 px tall. Its outline is lost against the wall and its figure
+    merges with the dark floor line into one wide ink blob, so the region search skipped it; with the
+    line cut away (band_cut) it is found and read."""
+    import cv2
+    img = cv2.imread(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'car_frames',
+                                  'safe_green_3m_floor_line_1208.jpg'))
+    old = recognizer.band_cut
+    try:
+        recognizer.band_cut = False
+        before = [r.cls for r in recognizer.find_all(img, features=False) if not r.back]
+        recognizer.band_cut = True
+        after = [r.cls for r in recognizer.find_all(img, features=False) if not r.back]
+    finally:
+        recognizer.band_cut = old
+    assert 'SAFE' not in before
+    assert after == ['SAFE']
