@@ -188,12 +188,8 @@ def test_report_measures_the_made_up_car(tmp_path):
     bag = str(tmp_path / 'manual_bag')
     make_bag(bag)
     out_json = str(tmp_path / 'car.json')
-    # the made-up car starts at the zone centre (0.75, 0.75): the course file with that start mark
-    course = str(tmp_path / 'course.yaml')
-    with open(os.path.join(ROOT, 'config', 'course_squash.yaml')) as f:
-        text = f.read()
-    with open(course, 'w') as f:
-        f.write(text.replace('SW: {x: 1.29, y: 1.33, heading: 0}', 'SW: {x: 0.75, y: 0.75, heading: 0}'))
+    # the made-up car starts at the zone centre (0.75, 0.75), which is the course file's start mark
+    course = os.path.join(ROOT, 'config', 'course_squash.yaml')
     res = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'manual_drive_report.py'), bag,
                           '--json', out_json, '--marks', '0.75,0.75', '--course', course],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True,

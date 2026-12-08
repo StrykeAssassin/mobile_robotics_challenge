@@ -19,15 +19,16 @@ while true; do
   fi
   C=$(echo "$C" | tr '[:upper:]' '[:lower:]' | tr -d ' ')
   case "$C" in
-    yellow) WHERE="inner corner of the yellow box, facing BLUE: front bumper just behind the line towards blue, side just inside the line towards red"; break ;;
-    red)    WHERE="inner corner of the red box, facing GREEN: front bumper just behind the line towards green, side just inside the line towards yellow"; break ;;
-    blue)   WHERE="CENTRE of the blue box, facing YELLOW, squared to the long wall"; break ;;
-    green)  WHERE="CENTRE of the green box, facing RED, squared to the long wall"; break ;;
+    yellow) WHERE="CENTRE of the yellow box, facing BLUE"; break ;;
+    red)    WHERE="CENTRE of the red box, facing GREEN"; break ;;
+    blue)   WHERE="CENTRE of the blue box, facing YELLOW"; break ;;
+    green)  WHERE="CENTRE of the green box, facing RED"; break ;;
     *) echo "  '$C' is not a start colour"; C="" ;;
   esac
 done
 echo
 echo "Car: $WHERE."
+echo "     Car centre 0.75 m from both walls (measure it), square to the long wall."
 echo "Leave it still until the log says START CHECK, then press O."
 echo
 # everything the run prints also goes to ~/run_logs (7 Dec: two localizer crashes left no traceback)
