@@ -237,7 +237,14 @@ def build_route(course, corner, args, log=print):
             if C.legal(x, y):
                 vps += [(round(float(x), 2), round(float(y), 2), k * math.pi / 4) for k in range(8)]
     s = C.start
-    C.nodes = [(s.x, s.y, s.yaw)] + vps
+    # straight out of the start zone first (args.start_straight m), then the tour from there
+    L0 = float(args.start_straight.get(corner, 0.0)) if isinstance(args.start_straight, dict) else 0.0
+    q0 = (s.x + L0 * math.cos(s.yaw), s.y + L0 * math.sin(s.yaw), s.yaw)
+    lead = [(round(s.x + d * math.cos(s.yaw), 3), round(s.y + d * math.sin(s.yaw), 3))
+            for d in np.arange(0.1, L0 + 1e-9, 0.1)] if L0 > 0 else []
+    if any(not C.legal(x, y, C.piece_grid) for x, y in lead):
+        raise RuntimeError('%s: the straight %.1f m out of the start runs into a piece' % (corner, L0))
+    C.nodes = [q0] + vps
     cov = [set(np.nonzero(readable(carr, C.polys, v))[0]) for v in C.nodes]
     with Pool(args.jobs, initializer=_init, initargs=(C,)) as pool:
         res = pool.map(_edges_from, range(len(C.nodes)), chunksize=50)
@@ -310,7 +317,7 @@ def build_route(course, corner, args, log=print):
         cur = v
         if covered >= reach_cov:
             break
-    pts = []
+    pts = [(s.x, s.y)] + lead
     for a, b in zip(tour[:-1], tour[1:]):
         pts += EP[(a, b)][1:]
     route = resample(pts, args.spacing)
@@ -368,6 +375,8 @@ def main():
     ap.add_argument('--zone-margin', type=float, default=0.25)
     ap.add_argument('--start-piece-clear', type=float, default=0.25,
                     help='leaving the start zone: this close to pieces (car half-width 0.15 + 0.10 m)')
+    ap.add_argument('--start-straight', default='',
+                    help='drive straight out of the start first, per corner: "SE=0.8,NE=0.8" (m)')
     ap.add_argument('--overshoot', type=float, default=0.0,
                     help='on curves, the line this much wider (the car turning late) must be legal too (m)')
     ap.add_argument('--grid', type=float, default=0.35, help='viewpoint grid (m)')
@@ -379,6 +388,8 @@ def main():
     ap.add_argument('--write', action='store_true', help='write the routes into the course file')
     ap.add_argument('--out', default='', help='write the routes into this copy of the course file instead')
     args = ap.parse_args()
+    args.start_straight = dict((k.strip().upper(), float(v)) for k, v in
+                               (kv.split('=') for kv in args.start_straight.split(',') if kv.strip()))
     course = load_course(args.course)
     corners = CORNERS if args.corner == 'all' else [args.corner.upper()]
     routes = dict((k, build_route(course, k, args)) for k in corners)
