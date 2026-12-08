@@ -86,10 +86,9 @@ depth_scan:
 
 path_planner:
   ros__parameters:
-    inflation: 0.15             # = car half-width (measured 4 Dec: 30.5 x 38.5 cm), no margin: the driver keeps 0.25 (0.25 closed the
-                                # gap between the south-wall box and the cone next to it; the driver keeps 0.25)
-    prior_cone_inflate: 0.2     # cones 0.2 m wider on the planner's map only (+0.1 m all round): 4 Dec the
-                                # car got stuck against the middle cone. The localizer keeps their real size.
+    inflation: 0.20             # 8 Dec: car half-width 0.15 + 5 cm (was 0.15, no margin)
+    prior_cone_inflate: 0.0     # 8 Dec: cones are mapped to the corners of their 0.34 m square base (0.48 m across)
+                                # already (was +0.2 on the 0.35 m round cones: 4 Dec stuck against the middle cone)
     replan_period: 1.0
     sensor_offset: 0.2          # fallback if TF odom -> scan frame is missing
 
@@ -105,7 +104,8 @@ local_driver:
     # steering_mode, turn_radius*, lock_angular, slow_linear, reverse_allowed, reverse_time,
     # reverse_patience, stop_dist, min_free, min_need: in /** above (shared with the auto mapper)
     allow_fast: false
-    clearance: 0.25                # car half-width 0.15 + 0.10 (was 0.30: boxed in by the south-wall box)
+    clearance: 0.25                # car half-width 0.15 + 0.10. 8 Dec sim, 12 runs with the new routes: 0.20 left the car
+                                   # stuck in gaps (5 of 12 runs under 40 m, cards 7.2 -> 5.2); the routes keep 0.20
     goal_tolerance: 0.2            # the exit zone is only 1.5 m: drive right to its centre
     final_approach: 2.5            # last 2.5 m to a goal (the exit zone): only that much must be clear,
     final_need_cap: 0.8            # and at most 0.8 m: creep on to the end wall, the hard stop ends it
@@ -113,8 +113,8 @@ local_driver:
     lookahead: 1.2
     use_fence: true
     fence_margin: 0.0              # the walls themselves (the camera sees them too)
-    zone_keep_out: true            # never drive into another corner zone while searching (a car fully
-                                   # inside a zone it treats as the exit ends the run)
+    zone_keep_out: false           # 8 Dec: the car may drive through the other corner zones after the start
+                                   # (the green corner is tight); true = keep out of them while searching
     horizon: 2.2                   # small arena: arcs checked 2.2 m ahead (3.0 in the 20 m arena)
     watchdog: 0.8                  # s without odom or scan before the driver stops. 4 Dec: scan gaps of 0.7-1.1 s
                                    # stopped the car often; 0.8 s at ~0.45 m/s is 0.36 m, inside stop_dist 0.45

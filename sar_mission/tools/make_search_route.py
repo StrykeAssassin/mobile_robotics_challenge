@@ -161,7 +161,8 @@ class Court:
         ZX, ZY = course.get('zone_size') or (ZONE, ZONE)      # 8 Dec: measured 1.065 x 0.755 m
         boxes = {'SW': (0, 0, ZX, ZY), 'SE': (W - ZX, 0, W, ZY),
                  'NE': (W - ZX, H - ZY, W, H), 'NW': (0, H - ZY, ZX, H)}
-        self.zones = [boxes[k] for k in CORNERS if k != corner]
+        # 8 Dec: the car may drive through the other coloured zones once it has started (--zones-free)
+        self.zones = [] if getattr(args, 'zones_free', False) else [boxes[k] for k in CORNERS if k != corner]
         g = 0.05
         self.g = g
         xs, ys = np.arange(0, W + 1e-9, g), np.arange(0, H + 1e-9, g)
@@ -355,8 +356,9 @@ def write_routes(path, routes, args):
     lines = [BEGIN,
              '# One coverage route per start corner (arena frame, a point every ~%.2f m). Turn radius %.2f m,'
              % (args.spacing, args.radius),
-             '# %.2f m from pieces, %.2f m from walls, %.2f m outside the other corner zones. The mission drives'
-             % (args.piece_clear, args.wall_clear, args.zone_margin),
+             '# %.2f m from pieces, %.2f m from walls, %s. The mission drives'
+             % (args.piece_clear, args.wall_clear, 'may cross the other corner zones' if getattr(args, 'zones_free', False)
+                else '%.2f m outside the other corner zones' % args.zone_margin),
              '# the route of the corner the car starts in, then visits cards seen but not read.',
              'search_routes:']
     for corner, (route, total, stats) in routes.items():
@@ -374,6 +376,7 @@ def main():
     ap.add_argument('--piece-clear', type=float, default=0.35)
     ap.add_argument('--wall-clear', type=float, default=0.45)
     ap.add_argument('--zone-margin', type=float, default=0.25)
+    ap.add_argument('--zones-free', action='store_true', help='the route may cross the other corner zones')
     ap.add_argument('--start-piece-clear', type=float, default=0.25,
                     help='leaving the start zone: this close to pieces (car half-width 0.15 + 0.10 m)')
     ap.add_argument('--start-straight', default='',
