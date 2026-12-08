@@ -1,7 +1,7 @@
 #!/bin/bash
 # Start the mission (terminal T3): asks for the start box colour, says where to put the car, then
 # launches car.launch.py with start_corner set. Extra arguments go to the launch, e.g.
-#   ~/mobile_robotics_challenge/sar_mission/tools/start_run.sh zed_profile:=pub_full
+#   ~/mobile_robotics_challenge/sar_mission/tools/start_run.sh zed_profile:=lite
 # (do not add detector:=false for a real run: no card can be read without it; 7 Dec 13:14 had it off)
 # Or skip the question: START_COLOUR=yellow ~/mobile_robotics_challenge/sar_mission/tools/start_run.sh
 for a in "$@"; do
@@ -28,7 +28,8 @@ while true; do
 done
 echo
 echo "Car: $WHERE."
-echo "     Car centre 0.75 m from both walls (measure it), square to the long wall."
+echo "     Car centre in the middle of the taped box: rear bumper 0.34 m from the end wall,"
+echo "     side 0.22 m from the side wall (centre 0.53 m / 0.38 m), square to the side wall."
 echo "Leave it still until the log says START CHECK, then press O."
 echo
 # everything the run prints also goes to ~/run_logs (7 Dec: two localizer crashes left no traceback)
