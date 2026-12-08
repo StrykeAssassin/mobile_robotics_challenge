@@ -84,6 +84,8 @@ class BoardDetector(Node):
                                   required=False)
         self.last = 0.0
         self._searched = 0
+        self.executor = None
+        self.rec_pool = None
         self.matcher = None
         self.match_min_px = int(U.param(self, 'match_min_px', 40))
         self.full_frame = bool(U.param(self, 'matcher_full_frame', True))
@@ -111,9 +113,30 @@ class BoardDetector(Node):
                     # court in half the time
                     # min_card_px 25 (was 40): at 640x360 a card is ~37 px at 3 m, so outlines under 40 px
                     # (beyond ~2.8 m) were never looked for and only the ink-region fallback reached them
-                    self.matcher = CardRecognizer(ref_dir, min_score=float(U.param(self, 'min_score', 0.60)),
-                                                  refine_from=float(U.param(self, 'refine_from', 0.45)),
-                                                  min_px=int(U.param(self, 'min_card_px', 25)))
+                    rk = dict(min_score=float(U.param(self, 'min_score', 0.60)),
+                              refine_from=float(U.param(self, 'refine_from', 0.45)),
+                              min_px=int(U.param(self, 'min_card_px', 25)))
+                    # region search (look / depth / ink regions): 9 Dec, the car's 8 Dec frames: a template
+                    # search at 0.75 size keeping the best 2 hits read 147 vs 124 of 225 frames with a known
+                    # card, in 108 vs 202 ms per region (0 vs 1 wrong); ZED videos 280 vs 283 of 564
+                    tune = dict(locate_shrink=float(U.param(self, 'locate_shrink', 0.75)),
+                                locate_top=int(U.param(self, 'locate_top', 2)))
+                    self.matcher = CardRecognizer(ref_dir, **rk)
+                    for k, v in tune.items():
+                        setattr(self.matcher, k, v)
+                    # region searches on worker threads while the whole-frame search runs (OpenCV's template
+                    # matching releases the GIL); each worker has its own recognizer (nothing shared)
+                    nthreads = int(U.param(self, 'region_threads', 0))
+                    if nthreads > 0:
+                        import queue
+                        from concurrent.futures import ThreadPoolExecutor
+                        self.rec_pool = queue.Queue()
+                        for _ in range(nthreads):
+                            r2 = CardRecognizer(ref_dir, **rk)
+                            for k, v in tune.items():
+                                setattr(r2, k, v)
+                            self.rec_pool.put(r2)
+                        self.executor = ThreadPoolExecutor(max_workers=nthreads)
                 else:      # the older ORB-only matcher
                     self.matcher = CardMatcher(ref_dir, min_inliers=int(U.param(self, 'match_min_inliers', 15)))
                 self.get_logger().info('card %s: %d reference cards from %s' % (
@@ -279,7 +302,17 @@ class BoardDetector(Node):
         k = self.n_frames
         self.n_frames += 1
         colour = k % self.colour_every == 0
-        if isinstance(self.matcher, CardRecognizer):
+        recog = isinstance(self.matcher, CardRecognizer)
+        parallel = recog and self.executor is not None
+        # region searches: one shared budget (the ink-region fallback takes one on its frames); look
+        # (tracked cards) and depth proposals take turns going first. On threads they start before the
+        # whole-frame search (so they cannot skip what it finds: duplicates are dropped afterwards).
+        budget = max(0, self.region_budget - (1 if colour else 0)) if recog else 0
+        futures = []
+        if parallel:
+            jobs = self._region_jobs(img, msg.header.frame_id, now, [], budget, k)
+            futures = [self.executor.submit(self._classify_job, img, job) for job in jobs]
+        if recog:
             found = self.matcher.find_all(img, max_cards=4, include_backs=True, colour_regions=colour,
                                           features=k % self.feature_every == 0,
                                           horizon=self._horizon(img.shape), top_margin=self.horizon_margin)
@@ -287,39 +320,78 @@ class BoardDetector(Node):
             found = [m for m in self.matcher.find_all(img, max_cards=3)
                      if m.bbox() is not None and m.bbox()[3] - m.bbox()[1] >= self.match_min_px * 0.8]
         items = self._items_from(found, 'matcher')
-        # region searches: one shared budget (the ink-region fallback takes one on its frames);
-        # look (tracked cards) and depth proposals take turns going first
-        budget = max(0, self.region_budget - (1 if colour else 0))
-        first, second = (self._look, self._proposals) if k % 2 == 0 else (self._proposals, self._look)
-        for fn in (first, second):
-            if budget <= 0:
-                break
-            items += fn(img, msg.header.frame_id, now, items, budget)
-            budget -= self._searched          # regions the call actually searched
+        if parallel:
+            for job, fut in zip(jobs, futures):
+                try:
+                    got = fut.result()
+                except Exception as e:   # noqa: BLE001 - a worker failing must not stop the detector
+                    self.get_logger().warn('region search failed: %s' % e, throttle_duration_sec=30.0)
+                    continue
+                items += [it for it in got if not self._covered(it, items)]
+        elif recog:
+            for job in self._region_jobs(img, msg.header.frame_id, now, items, budget, k):
+                items += [it for it in self._classify_job(img, job, self.matcher) if not self._covered(it, items)]
         items = self._check_backs(items, img.shape)
         self.stats['faces'] += sum(1 for it in items if it.get('probs'))
         self.stats['backs'] += sum(1 for it in items if it.get('back'))
         self.pub.publish(String(data=encode_detections(now, msg.header.frame_id, items,
                                                        img.shape[1], img.shape[0])))
 
-    def _proposals(self, img, cam_frame, now, items, max_regions=None):
-        """Search depth-proposal regions that no detection covers yet (at most look_max per frame)."""
-        self._searched = 0
+    @staticmethod
+    def _covered(it, items):
+        """A region result that repeats a card already in items (overlapping box)."""
+        b = it.get('bbox')
+        if not b:
+            return False
+        for o in items:
+            ob = o.get('bbox')
+            if ob and _box_iou(b, ob) >= 0.3:
+                return True
+        return False
+
+    def _classify_job(self, img, job, rec=None):
+        """One region search: job = (box, expected card height px, source, track id)."""
+        box, hp, source, tid = job
+        own = rec is None
+        if own:
+            rec = self.rec_pool.get()
+        try:
+            got = self._items_from(rec.classify_region(img, box, card_h=hp), source)
+        finally:
+            if own:
+                self.rec_pool.put(rec)
+        if tid is not None:
+            for it in got:
+                it['track_id'] = tid
+        return got
+
+    def _region_jobs(self, img, cam_frame, now, items, budget, k):
+        """The regions to search this frame, within the budget: look (tracked cards projected into the
+        image) and depth proposals, taking turns going first."""
+        jobs = []
+        order = (self._look_jobs, self._proposal_jobs) if k % 2 == 0 else (self._proposal_jobs, self._look_jobs)
+        for fn in order:
+            if budget - len(jobs) <= 0:
+                break
+            jobs += fn(img, cam_frame, now, items, budget - len(jobs))
+        self._searched = len(jobs)
+        return jobs
+
+    def _proposal_jobs(self, img, cam_frame, now, items, max_regions):
+        """Depth-proposal regions that no detection covers yet (at most look_max per frame)."""
         regions = self._depth_regions(img.shape)
         if not regions:
             return []
         boxes = [it['bbox'] for it in items if it.get('bbox')]
-        free = [(b, hp) for b, hp in regions
-                if not any(o[0] <= (b[0] + b[2]) / 2 <= o[2] and o[1] <= (b[1] + b[3]) / 2 <= o[3] for o in boxes)]
-        n = min(self.look_max, max_regions if max_regions is not None else self.look_max, len(free))
-        self._searched = n
-        found = self.matcher.find_in_regions(img, free, max_regions=n) if n > 0 else []
-        return self._items_from(found, 'depth')
+        min_px = getattr(self.matcher, 'min_px', 40)
+        free = [(b, hp) for b, hp in regions if hp >= min_px and
+                not any(o[0] <= (b[0] + b[2]) / 2 <= o[2] and o[1] <= (b[1] + b[3]) / 2 <= o[3] for o in boxes)]
+        n = min(self.look_max, max_regions, len(free))
+        return [(b, hp, 'depth', None) for b, hp in free[:n]]
 
-    def _look(self, img, cam_frame, now, items, max_regions=None):
-        """Classify cards the tracker knows about but hasn't confirmed: project each into the image
-        and search the region around it (works further away than the whole-frame search)."""
-        self._searched = 0
+    def _look_jobs(self, img, cam_frame, now, items, max_regions):
+        """Cards the tracker knows about but hasn't confirmed, projected into the image (works further
+        away than the whole-frame search)."""
         if not self.look or self.K is None or not self.look_cands or now - self.last_look < self.look_period:
             return []
         tf = U.lookup(self.tf_buffer, cam_frame, self.odom_frame)       # odom -> optical
@@ -343,16 +415,11 @@ class BoardDetector(Node):
             if any(it['bbox'][0] <= u <= it['bbox'][2] and it['bbox'][1] <= v <= it['bbox'][3] for it in items):
                 continue                                  # already seen in this frame
             views.append((p[2], u, v, hp, c.get('id')))
+        n = min(self.look_max, max_regions)
         out = []
-        n = min(self.look_max, max_regions if max_regions is not None else self.look_max)
-        views = sorted(views)[:n]
-        self._searched = len(views)
-        for _, u, v, hp, tid in views:
+        for _, u, v, hp, tid in sorted(views)[:n]:
             box = [max(0.0, u - 0.8 * hp), max(0.0, v - 0.8 * hp), min(w - 1.0, u + 0.8 * hp), min(h - 1.0, v + 0.8 * hp)]
-            got = self._items_from(self.matcher.classify_region(img, box, card_h=hp), 'look')
-            for it in got:
-                it['track_id'] = tid
-            out += got
+            out.append((box, hp, 'look', tid))
         return out
 
     def _load(self, path, required=True):
@@ -412,8 +479,12 @@ class BoardDetector(Node):
             if it.get('kind') == 'board' and self.matcher is not None and (y2 - y1) >= self.match_min_px:
                 self._match(img, it, x1, y1, x2, y2)
             items.append(it)
-        items += self._look(img, msg.header.frame_id, now, [i for i in items if i.get('kind') == 'board'])
-        items += self._proposals(img, msg.header.frame_id, now, [i for i in items if i.get('kind') == 'board'])
+        for job in self._look_jobs(img, msg.header.frame_id, now, [i for i in items if i.get('kind') == 'board'],
+                                   self.look_max):
+            items += self._classify_job(img, job, self.matcher)
+        boards = [i for i in items if i.get('kind') == 'board']
+        for job in self._proposal_jobs(img, msg.header.frame_id, now, boards, self.look_max):
+            items += self._classify_job(img, job, self.matcher)
         self.pub.publish(String(data=encode_detections(now, msg.header.frame_id, items,
                                                        img.shape[1], img.shape[0])))
 
@@ -466,9 +537,17 @@ class BoardDetector(Node):
         return dict(zip(self.cls_names, logits.tolist()))
 
 
+def _box_iou(a, b):
+    x1, y1, x2, y2 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+    ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / ua if ua > 0 else 0.0
+
+
 def main(args=None):
     U.spin(BoardDetector, args)
 
 
 if __name__ == '__main__':
     main()
+

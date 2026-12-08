@@ -121,3 +121,18 @@ def test_card_on_the_floor_line_is_found(recognizer):
         recognizer.band_cut = old
     assert 'SAFE' not in before
     assert after == ['SAFE']
+
+
+def test_coarse_region_search_finds_the_card(recognizer):
+    """9 Dec: the region search (locate) at 0.75 size, best 2 hits, on a real car frame (SAFE, 3 m)."""
+    import cv2
+    img = cv2.imread(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'car_frames',
+                                  'safe_green_3m_floor_line_1208.jpg'))
+    box, card_h = [300.0, 175.0, 370.0, 245.0], 36.0          # around the card, as a depth proposal would be
+    old = recognizer.locate_shrink, recognizer.locate_top
+    try:
+        recognizer.locate_shrink, recognizer.locate_top = 0.75, 2
+        got = [r.cls for r in recognizer.classify_region(img, box, card_h=card_h) if not r.back]
+    finally:
+        recognizer.locate_shrink, recognizer.locate_top = old
+    assert got == ['SAFE']

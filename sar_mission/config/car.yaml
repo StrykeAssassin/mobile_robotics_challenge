@@ -289,6 +289,11 @@ board_detector:
     feature_every: 2            # full-frame ORB search on every 2nd frame
     region_budget: 2            # look + depth-proposal + ink-region searches per frame, all together
     refine_from: 0.45           # outlines scoring below this are not refined (floor patches); was 0.3
+    locate_shrink: 0.75         # region search (look / depth / ink regions) at 0.75 size, best 2 hits scored: 9 Dec,
+    locate_top: 2               # the car's 8 Dec frames: 147 vs 124 of 225 frames read, 108 vs 202 ms per region
+    region_threads: 2           # region searches on 2 worker threads while the whole-frame search runs (0 = off,
+                                # all on the detector's own thread). Whole node on the 8 Dec frames: 248 -> 143 ms
+                                # per frame (180 without threads), 238 vs 217 of 328 frames read
     use_horizon: true           # drop outlines wholly below the floor's horizon (from /sar/floor)
     horizon_margin: 0.12        # x image height of slack for pitch error (~9 deg)
     back_depth_check: true      # a card back must be upright and card-sized in the depth image

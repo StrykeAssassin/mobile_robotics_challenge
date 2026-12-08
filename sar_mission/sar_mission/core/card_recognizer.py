@@ -104,6 +104,14 @@ class CardRecognizer(object):
         import cv2
         self.cv2 = cv2
         self.refine_from = refine_from
+        # template search in a region (locate): card sizes tried, and the resolution it runs at
+        # (1.0 = card TPL_H px tall; 0.5 = a coarse search at half size, the hits are scored at full size)
+        self.locate_scales = (0.8, 1.0, 1.25)
+        self.locate_shrink = 1.0
+        self.locate_top = 3                 # template-search hits passed on to scoring
+        self.locate_margin = 0.35           # room round the region for the template, x card height
+        self.locate_widths = None           # indices of WIDTH_FACTORS searched (None = all)
+        self._search_small = {}
         self.band_len = 41
         self.band_grow = 0
         self.band_cut = True        # colour regions also with the floor line cut away (see find_all)
@@ -557,7 +565,18 @@ class CardRecognizer(object):
                                           star=m.star, source='features', inliers=m.inliers))
         return out
 
-    def locate(self, img, box, card_h=None, scales=(0.8, 1.0, 1.25)):
+    def _search_templates(self, r, shrink):
+        if shrink >= 0.999:
+            return r['search']
+        key = (r['name'], round(shrink, 3))
+        if key not in self._search_small:
+            cv2 = self.cv2
+            self._search_small[key] = [cv2.resize(t, (max(4, int(round(t.shape[1] * shrink))),
+                                                      max(4, int(round(t.shape[0] * shrink)))),
+                                                  interpolation=cv2.INTER_AREA) for t in r['search']]
+        return self._search_small[key]
+
+    def locate(self, img, box, card_h=None, scales=None):
         """Search a region for the best-matching card by sliding whole-card templates (no outline
         needed). card_h: expected card height in pixels (default: the box height).
         Returns candidate quads (best first)."""
@@ -568,9 +587,11 @@ class CardRecognizer(object):
         if card_h < 8:
             return []
         hits = []
+        scales = self.locate_scales if scales is None else scales
+        shrink = self.locate_shrink
         for sc in scales:
-            f = TPL_H / (card_h * sc)                    # resize so the card is ~TPL_H px tall
-            m = 0.35 * card_h * sc                          # room for the template at the edges
+            f = shrink * TPL_H / (card_h * sc)           # resize so the card is ~shrink x TPL_H px tall
+            m = self.locate_margin * card_h * sc             # room for the template at the edges
             cx1, cy1 = int(max(0, x1 - m)), int(max(0, y1 - m))
             cx2, cy2 = int(min(w, x2 + m)), int(min(h, y2 + m))
             if cx2 - cx1 < 8 or cy2 - cy1 < 8:
@@ -580,7 +601,9 @@ class CardRecognizer(object):
                                interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_LINEAR)
             q = self._prep(small)
             for ri, r in enumerate(self.refs):
-                for wi, t in enumerate(r['search']):
+                for wi, t in enumerate(self._search_templates(r, shrink)):
+                    if self.locate_widths is not None and wi not in self.locate_widths:
+                        continue
                     if t.shape[0] > q.shape[0] or t.shape[1] > q.shape[1]:
                         continue
                     res = cv2.matchTemplate(q, t, cv2.TM_CCOEFF_NORMED)
@@ -595,7 +618,7 @@ class CardRecognizer(object):
         for val, quad in hits:
             if all(_iou(_bb(quad), _bb(o)) < 0.5 for o in out):
                 out.append(quad)
-            if len(out) >= 3:
+            if len(out) >= self.locate_top:
                 break
         return out
 
