@@ -391,16 +391,18 @@ def zone_fence(arena, corners, step=0.2):
     """Keep-out lines along the inner edges of the given corner zones (arena frame -> odom).
     The run ends when the whole car is inside a zone the car 'treats as the exit', so the car must
     not wander into a zone while searching; the exit zone is opened when the car leaves."""
-    z = getattr(arena, 'zone', 1.5)
+    zx = getattr(arena, 'zone_x', getattr(arena, 'zone', 1.5))
+    zy = getattr(arena, 'zone_y', getattr(arena, 'zone', 1.5))
     pts = []
-    n = int(z / step) + 1
     for c in corners:
         cx, cy = arena.corner_xy(c, inset=0.0)
-        ex = z if cx < arena.size_x / 2 else -z        # inner edge offsets from the corner
-        ey = z if cy < arena.size_y / 2 else -z
-        for i in range(n + 1):
-            t = min(i * step, z)
+        ex = zx if cx < arena.size_x / 2 else -zx      # inner edge offsets from the corner
+        ey = zy if cy < arena.size_y / 2 else -zy
+        for i in range(int(zy / step) + 2):            # the zone's edge parallel to y
+            t = min(i * step, zy)
             pts.append((cx + ex, cy + (t if ey > 0 else -t)))
+        for i in range(int(zx / step) + 2):            # and the one parallel to x
+            t = min(i * step, zx)
             pts.append((cx + (t if ex > 0 else -t), cy + ey))
     return [arena.to_odom(x, y) for x, y in pts]
 

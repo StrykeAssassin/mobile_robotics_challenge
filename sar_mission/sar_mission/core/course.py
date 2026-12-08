@@ -30,8 +30,11 @@ def load_course(path):
     starts = {}
     for k, v in (info.get('start_positions') or {}).items():
         starts[str(k).upper()] = Pose2D(float(v['x']), float(v['y']), math.radians(float(v.get('heading', 0.0))))
-    exits = {}
+    exits, exit_sizes = {}, {}
     for e in info.get('exits') or []:
+        if 'size_x' in e or 'size_y' in e:
+            sx = float(e.get('size_x', e.get('size_y')))
+            exit_sizes[str(e['colour']).lower()] = (sx, float(e.get('size_y', sx)))
         if float(e.get('x', 0.0)) == 0.0 and float(e.get('y', 0.0)) == 0.0:
             continue                      # template entry not filled in
         exits[str(e['colour']).lower()] = (float(e['x']), float(e['y']))
@@ -54,7 +57,10 @@ def load_course(path):
     if info.get('search_route'):   # older files: one route, for the corner in search_route_start
         routes.setdefault(str(info.get('search_route_start', 'SW')).upper(),
                           [(float(p[0]), float(p[1])) for p in info['search_route']])
-    return {'arena_size': size, 'starts': starts, 'exits': exits, 'corner_colours': corners,
+    # the corner zones' size along x and y (8 Dec: 1.065 x 0.755 m, measured on the court), from the exits
+    zone_size = next(iter(exit_sizes.values())) if exit_sizes else None
+    return {'arena_size': size, 'starts': starts, 'exits': exits, 'exit_sizes': exit_sizes, 'zone_size': zone_size,
+            'corner_colours': corners,
             'obstacles': obstacles, 'check_points': info.get('check_points') or [], 'search_loop': loop,
             'search_routes': routes}
 

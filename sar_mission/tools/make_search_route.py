@@ -158,8 +158,9 @@ class Court:
         self.outline = np.array(piece_outline_points(course, 0.03))
         self.polys = [piece_polygon(o) for o in course['obstacles'] if o.get('h', 1.0) >= 0.3]
         W, H = self.W, self.H
-        boxes = {'SW': (0, 0, ZONE, ZONE), 'SE': (W - ZONE, 0, W, ZONE),
-                 'NE': (W - ZONE, H - ZONE, W, H), 'NW': (0, H - ZONE, ZONE, H)}
+        ZX, ZY = course.get('zone_size') or (ZONE, ZONE)      # 8 Dec: measured 1.065 x 0.755 m
+        boxes = {'SW': (0, 0, ZX, ZY), 'SE': (W - ZX, 0, W, ZY),
+                 'NE': (W - ZX, H - ZY, W, H), 'NW': (0, H - ZY, ZX, H)}
         self.zones = [boxes[k] for k in CORNERS if k != corner]
         g = 0.05
         self.g = g

@@ -35,7 +35,9 @@ def start_marks(node, course=None):
     """{corner: start pose (arena frame)}: the course file's tape-measured marks, else the defaults."""
     size = param(node, 'arena_size', [10.0, 7.0])
     size = list(size) if isinstance(size, (list, tuple)) else float(size)
-    inset = float(param(node, 'start_inset', float(param(node, 'zone_size', 1.5)) / 2.0))
+    z = param(node, 'zone_size', 1.5)
+    z = min(z) if isinstance(z, (list, tuple)) else float(z)
+    inset = float(param(node, 'start_inset', z / 2.0))
     out = dict((c, start_pose_from_corner(c, size, inset, 'edge')) for c in CORNERS)
     out.update(dict((c, p) for c, p in ((course or {}).get('starts') or {}).items() if c in CORNERS))
     return out
@@ -60,14 +62,17 @@ def arena_from_params(node):
     box = list(param(node, 'search_box', []) or [])
     smin = float(param(node, 'search_min', -1.0))
     smax = float(param(node, 'search_max', -1.0))
-    zone = float(param(node, 'zone_size', 1.5))
+    zone = param(node, 'zone_size', 1.5)          # one size, or [along x, along y]
+    zone = tuple(float(v) for v in zone) if isinstance(zone, (list, tuple)) else float(zone)
     corner = str(param(node, 'start_corner', 'SW')).upper()
     if corner == 'AUTO':
         corner = 'SW'      # frame anchored on the SW mark until the localizer finds the real corner
     heading = str(param(node, 'start_heading', 'edge'))
-    inset = float(param(node, 'start_inset', zone / 2.0))
+    inset = float(param(node, 'start_inset', (min(zone) if isinstance(zone, tuple) else zone) / 2.0))
     start = start_pose_from_corner(corner, size, inset, heading)
     course = course_from_params(node)
+    if course and course.get('zone_size'):
+        zone = tuple(course['zone_size'])          # the course file's measured zones win
     if course and corner in course['starts']:
         s = course['starts'][corner]              # the tape-measured start mark
         # its heading is 'edge' (along the long wall); another start_heading keeps the mark's position

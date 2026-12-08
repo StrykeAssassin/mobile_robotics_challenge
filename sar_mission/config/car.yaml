@@ -4,15 +4,15 @@
 
 /**:
   ros__parameters:
-    # ---- arena: the squash court (TA, 30 Nov: 9.72 x 6.38 m inner wall to wall; 1.5 x 1.5 m corner zones) ----
+    # ---- arena: the squash court (TA, 30 Nov: 9.72 x 6.38 m inner wall to wall; corner zones 1.065 x 0.755 m) ----
     # arena frame: origin SW corner, x east along the 9.72 m wall, y north. If the court is the other
     # way round on the day, keep x along the LONG wall and pick the start corner to match.
     arena_size: [9.72, 6.38]    # MEASURE on the day to confirm (x = long side)
-    zone_size: 1.5
+    zone_size: [1.065, 0.755]   # 8 Dec, measured: corner zones 1.065 m along the side wall x 0.755 m (were 1.5 x 1.5)
     start_corner: "SW"          # SW / SE / NE / NW: set per run (start_corner:=... on the launch line)
     start_heading: "edge"       # along the long wall, into the arena; or "diagonal", or degrees (the
                                 # judges give the heading: TA question)
-    start_inset: 0.75           # car at the centre of the 1.5 x 1.5 m start zone
+    start_inset: 0.38           # without a course file only: car this far from both walls (the course file's marks win)
     # ---- camera on the car: the ONE place for these (depth_scan, board_detector, and
     # mapping.launch.py, which loads this file before mapping.yaml) ----
     camera_height: 0.133        # MEASURE: lens centre above the floor. 7 Dec, monitor mounted: 13.3 cm
@@ -124,7 +124,7 @@ localizer:
     zone_landmarks: true        # 8 Dec: the corner zones' tape squares seen by exit_detector correct the pose
                                 # (core/zone_landmarks.py). false = scans only, as before
     zone_colours: ["yellow", "blue", "green"]   # same as exit_detector's
-    zone_size: 1.5              # m, the tape squares round the course file's exits
+    zone_size: 1.5              # m, fallback only: the course file's exits carry the measured zone sizes
     init_xy_std: 0.10           # start-mark placement uncertainty (m, 1 sigma). 4 Dec: 0.15 -> 0.10
     start_fit: true             # 6 Dec: while still at the start, place the car where the scans fit the map (within
                                 # start_fit_range of the mark). 4 Dec: the car stood ~0.2 m off the mark every time

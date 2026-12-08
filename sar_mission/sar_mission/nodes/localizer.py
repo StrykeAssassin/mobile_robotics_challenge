@@ -72,7 +72,9 @@ class Localizer(Node):
         # 8 Dec: the corner zones' tape squares, seen by exit_detector (/sar/mat_points), as landmarks
         self.zone_landmarks = bool(U.param(self, 'zone_landmarks', False))
         zone_colours = set(str(c).lower() for c in U.param(self, 'zone_colours', ['yellow', 'blue', 'green']))
-        self.zones = ZoneOutlines.from_exits((course or {}).get('exits') or {},
+        sizes = (course or {}).get('exit_sizes') or {}
+        exits = dict((c, tuple(xy) + tuple(sizes.get(c, ()))) for c, xy in ((course or {}).get('exits') or {}).items())
+        self.zones = ZoneOutlines.from_exits(exits,
                                              size=float(U.param(self, 'zone_size', 1.5)), colours=zone_colours)
         self.zone_kw = dict(sigma=float(U.param(self, 'zone_sigma', 0.08)),
                             gate=float(U.param(self, 'zone_gate', 0.6)),

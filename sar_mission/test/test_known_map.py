@@ -231,11 +231,13 @@ def test_squash_course_file_from_the_scan():
     assert corner_for('yellow', c) == 'SW' and corner_for('Red', c) == 'NW' and corner_for('ne', c) == 'NE'
     with pytest.raises(ValueError):
         corner_for('purple', c)
-    # start marks (8 Dec): every car at its zone's centre, heading along the long wall
+    # start marks (8 Dec): every car at its zone's centre (zones measured 1.065 x 0.755 m), along the side wall
+    assert c['zone_size'] == (1.065, 0.755)
     for k, p in c['starts'].items():
         d = start_pose_from_corner(k, c['arena_size'], 0.75, 'edge')
         assert abs(math.atan2(math.sin(p.yaw - d.yaw), math.cos(p.yaw - d.yaw))) < 0.05
-        assert abs(p.x - d.x) < 0.05 and abs(p.y - d.y) < 0.05
+        ex, ey = c['exits'][c['corner_colours'][k]]
+        assert abs(p.x - ex) < 0.01 and abs(p.y - ey) < 0.01
     pm = course_prior(c)
     for o in c['obstacles']:
         assert pm.lookup(o['x'], o['y']) == OCC

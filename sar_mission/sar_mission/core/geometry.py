@@ -116,7 +116,10 @@ class ArenaFrame(object):
         self.home = start_pose_arena
         self.size_x, self.size_y = arena_dims(arena_size)
         self.size = max(self.size_x, self.size_y)   # legacy: square arenas only
-        self.zone = float(zone)
+        # corner zones: one size (square) or (along x, along y). 8 Dec: 1.065 x 0.755 m on the squash court
+        zx, zy = (float(zone[0]), float(zone[1])) if isinstance(zone, (list, tuple)) else (float(zone),) * 2
+        self.zone_x, self.zone_y = zx, zy
+        self.zone = max(zx, zy)                    # legacy: one number
         if search_box is not None:
             self.search_box = tuple(float(v) for v in search_box)
         elif search_min is not None and search_max is not None:
@@ -155,16 +158,16 @@ class ArenaFrame(object):
 
     def in_zone(self, ax, ay, pad=0.0):
         """Inside one of the four corner zones (grown by pad)."""
-        z = self.zone + pad
-        nx = ax < z or ax > self.size_x - z
-        ny = ay < z or ay > self.size_y - z
+        zx, zy = self.zone_x + pad, self.zone_y + pad
+        nx = ax < zx or ax > self.size_x - zx
+        ny = ay < zy or ay > self.size_y - zy
         return nx and ny
 
     def corner_xy(self, corner, inset=None):
-        inset = self.zone / 2.0 if inset is None else inset
+        ix, iy = (self.zone_x / 2.0, self.zone_y / 2.0) if inset is None else (inset, inset)
         sx, sy = self.size_x, self.size_y
-        return {'SW': (inset, inset), 'SE': (sx - inset, inset),
-                'NE': (sx - inset, sy - inset), 'NW': (inset, sy - inset)}[corner.upper()]
+        return {'SW': (ix, iy), 'SE': (sx - ix, iy),
+                'NE': (sx - ix, sy - iy), 'NW': (ix, sy - iy)}[corner.upper()]
 
     @property
     def centre(self):

@@ -55,8 +55,9 @@ def test_clear_of_pieces_and_walls():
 def test_never_inside_the_other_zones():
     c, routes = _routes()
     w, h = c['arena_size']
-    zones = {'SW': (0, 0, 1.5, 1.5), 'SE': (w - 1.5, 0, w, 1.5), 'NE': (w - 1.5, h - 1.5, w, h),
-             'NW': (0, h - 1.5, 1.5, h)}
+    zx, zy = c['zone_size']                     # 8 Dec, measured: 1.065 x 0.755 m
+    zones = {'SW': (0, 0, zx, zy), 'SE': (w - zx, 0, w, zy), 'NE': (w - zx, h - zy, w, h),
+             'NW': (0, h - zy, zx, h)}
     for k, pts in routes.items():
         q = _dense(pts)
         for z, (x0, y0, x1, y1) in zones.items():
