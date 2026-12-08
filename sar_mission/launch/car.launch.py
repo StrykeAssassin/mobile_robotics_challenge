@@ -103,7 +103,11 @@ def _nodes(context):
     if known:
         nodes.append(Node(package='sar_mission', executable='map_diff', parameters=p, output='both'))
     if det:
-        nodes.append(Node(package='sar_mission', executable='board_detector', parameters=p, output='both'))
+        bd = {}
+        rt = LaunchConfiguration('region_threads').perform(context).strip()
+        if rt:
+            bd['region_threads'] = int(rt)   # 9 Dec: compare 2 vs 0 worker threads without editing car.yaml
+        nodes.append(Node(package='sar_mission', executable='board_detector', parameters=p + [bd], output='both'))
     else:
         print('[car.launch] !! detector:=false: board_detector is NOT started, no card can be read this run')
     for exe in ('target_tracker', 'exit_detector') + (() if manual else ('path_planner', 'local_driver')):
@@ -159,7 +163,7 @@ def _extras(context):
         pass
     with open(os.path.join(sdir, 'launch_args.txt'), 'w') as f:
         for k in ('start_corner', 'detector', 'mission', 'manual', 'prior_map', 'course_file', 'bag', 'monitor',
-                  'frames', 'frames_period', 'launch_zed', 'zed_profile', 'pixel_step'):
+                  'frames', 'frames_period', 'launch_zed', 'zed_profile', 'pixel_step', 'region_threads'):
             f.write('%s: %s\n' % (k, LaunchConfiguration(k).perform(context)))
     repo = os.path.expanduser('~/mobile_robotics_challenge')
     try:
@@ -204,7 +208,9 @@ def generate_launch_description():
         DeclareLaunchArgument('frames_period', default_value='1.0'),
         DeclareLaunchArgument('zed_profile', default_value='default',
                               description='camera settings: default (zed_override.yaml) or a file in config/zed_profiles: '
-                                          'lite, quality, ultra, pub_full, light, quality_full'),
+                                          'lite, lite_ultra, quality, ultra, pub_full, light, quality_full'),
+        DeclareLaunchArgument('region_threads', default_value='',
+                              description='card detector worker threads for this run (empty = car.yaml, 2; 0 = off)'),
         DeclareLaunchArgument('pixel_step', default_value='',
                               description='depth scan pixel step for this run (empty = car.yaml, 4)'),
         DeclareLaunchArgument('manual', default_value='false',
