@@ -1,0 +1,15 @@
+# zed_profile:=lite (8 Dec). Images and depth published 8/s (was 15) and the IMU 60/s (was 200): every node
+# that decodes them gets lighter. On the car, standing still (cputest, last 40 s of each):
+#   default: CPU 555% of 600, camera driver 84%, localizer 60%, exit_detector 49%, target_tracker 47%
+#   lite:    CPU 460%,        camera driver 56%, localizer 42%, exit_detector 38%, target_tracker 36%
+#   card detector 0.23-0.30 -> 0.30-0.37 frames/s (it is limited by its own core), same cards read.
+# Same as config/zed_override.yaml plus the lines marked PROFILE.
+/**:
+  ros__parameters:
+    general:
+      pub_downscale_factor: 2.0
+      pub_frame_rate: 8.0   # PROFILE
+    sensors:
+      sensors_pub_rate: 60.0   # PROFILE
+    object_detection:
+      od_enabled: false

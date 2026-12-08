@@ -204,7 +204,7 @@ def generate_launch_description():
         DeclareLaunchArgument('frames_period', default_value='1.0'),
         DeclareLaunchArgument('zed_profile', default_value='default',
                               description='camera settings: default (zed_override.yaml) or a file in config/zed_profiles: '
-                                          'quality, ultra, pub_full, light, quality_full'),
+                                          'lite, quality, ultra, pub_full, light, quality_full'),
         DeclareLaunchArgument('pixel_step', default_value='',
                               description='depth scan pixel step for this run (empty = car.yaml, 4)'),
         DeclareLaunchArgument('manual', default_value='false',
