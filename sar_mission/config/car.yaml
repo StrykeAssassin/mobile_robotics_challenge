@@ -298,7 +298,7 @@ board_detector:
     depth_proposals: true       # search where the depth image shows something standing on the floor
     depth_topic: "/zed/zed_node/depth/depth_registered"
     depth_info_topic: "/zed/zed_node/depth/camera_info"
-    card_height: 0.42           # MEASURE: card board height (m)
+    card_height: 0.40           # card 0.40 m tall x 0.30 m wide (measured 8 Dec; was 0.42)
     rgb_info_topic: "/zed/zed_node/rgb/camera_info"
     model_path: "~/sar_models/detector.onnx"
     classifier_path: "~/sar_models/classifier.onnx"

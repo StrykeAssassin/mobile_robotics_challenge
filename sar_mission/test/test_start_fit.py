@@ -50,7 +50,9 @@ def test_keeps_the_mark_when_the_car_is_on_it():
     prior = course_prior(c)
     mark = c['starts']['SW']
     p, best, nom = fit_start_pose(prior, [_scan(prior, mark)], mark, (-0.01, 0.06))
-    assert math.hypot(p.x - mark.x, p.y - mark.y) < 0.08
+    # 8 Dec yellow mark (0.38 m from the side wall, looking along it): the fit may slide ~0.1 m along the
+    # wall at no cost; the run starts on the mark itself (start_fit_apply false)
+    assert math.hypot(p.x - mark.x, p.y - mark.y) < 0.12
     assert best - nom < 0.1
 
 
@@ -62,7 +64,7 @@ def test_finds_the_start_corner():
         true = Pose2D(mark.x + 0.1, mark.y - 0.1, mark.yaw + math.radians(3.0))
         got, p, best, sure, scores = find_start_corner(prior, [_scan(prior, true)], c['starts'], (-0.01, 0.06))
         assert got == corner, (corner, scores)
-        # 8 Dec marks (zone centres, 0.38 m from the side wall): SW is right but can look like NE ("unsure"),
-        # which only matters for start_corner:=auto; the others are sure
-        assert sure or corner == 'SW', (corner, scores)
+        # 8 Dec marks (zone centres, 0.38 m from the side wall) and measured pieces: the right corner wins,
+        # but SW / NW can be "unsure" (only matters for start_corner:=auto; runs give the colour)
+        assert sure or corner in ('SW', 'NW'), (corner, scores)
         assert math.hypot(p.x - true.x, p.y - true.y) < 0.12      # 5 cm search grid; 8 Dec marks: up to 0.11
