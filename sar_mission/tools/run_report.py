@@ -220,12 +220,19 @@ def main():
         w.writeheader()
         w.writerows(rows)
     print('  -> %s (%d runs)' % (path, len(rows)))
-    if row.get('card_frames') == 0 and row.get('drive_secs', 0):
+    if row.get('card_frames') == 0 and row.get('bag_secs', 0) > 40 and row.get('detector', 'true') != 'false':
+        # 9 Dec: the recognizer failed to load in 8 runs and only a warning every 30 s said so
+        print('\n  !! NO CARD FRAMES THIS RUN: the card detector read nothing. Look for "CARD READING IS OFF"'
+              '\n  !! or "card matcher not available" near the start of the log.')
+    elif row.get('card_frames') == 0 and row.get('drive_secs', 0):
         print('\n  !! THE CARD DETECTOR DID NOT RUN: no card could be read this run.'
               '\n  !! Start without detector:=false (7 Dec 13:14: the full run had it off).')
     elif row.get('card_frames') and row.get('card_frames_per_s', 0) < 0.5:
         print('\n  ! card detector slow: %.2f frames/s (want >= 1); see the board_detector lines in the log'
               % row['card_frames_per_s'])
+    if row.get('scan_hz') and row['scan_hz'] < 5.0:
+        # 9 Dec: with the detector reading, the CPU sat at 570-590% and the depth scan fell to 4.0-4.5/s
+        print('\n  ! depth scan slow: %.1f scans/s (want >= 5): the driver steers on these' % row['scan_hz'])
 
 
 if __name__ == '__main__':

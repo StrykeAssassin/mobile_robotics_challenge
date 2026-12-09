@@ -144,8 +144,9 @@ class BoardDetector(Node):
                 if len(self.matcher) == 0:
                     self.matcher = None
             except Exception as e:   # noqa: BLE001 - cv2 missing ORB etc.
-                self.get_logger().warn('card matcher not available: %s' % e)
+                self.get_logger().error('card matcher not available: %s' % e)
                 self.matcher = None
+                self.matcher_error = str(e)
         # ---- look at cards the tracker knows about (projected into the image) ----
         self.look = bool(U.param(self, 'look_at_targets', True)) and isinstance(self.matcher, CardRecognizer)
         self.look_period = 1.0 / float(U.param(self, 'look_rate', 2.0))
@@ -184,8 +185,11 @@ class BoardDetector(Node):
                 # leaves older frames queued behind it)
                 self.create_timer(self.matcher_period, self._tick)
             else:
-                self.create_timer(30.0, lambda: self.get_logger().warn(
-                    'no detector model loaded: no board detections (see tools/TRAINING.md)'))
+                # 9 Dec: this said only "no detector model loaded" while the real fault was the recognizer
+                why = getattr(self, 'matcher_error', None) or 'no reference cards / use_matcher false'
+                self.create_timer(30.0, lambda: self.get_logger().error(
+                    'CARD READING IS OFF: the card recognizer did not load (%s) and there is no detector '
+                    'model. No card can be read this run.' % why))
         self.create_timer(30.0, self._report)
 
     @staticmethod
