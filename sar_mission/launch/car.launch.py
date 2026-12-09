@@ -85,7 +85,25 @@ def _nodes(context):
     if known or guard:
         # every node runs on the localizer's corrected odometry: ZED jumps out (+ map correction)
         over.update({'odom_topic': '/sar/odom', 'odom_frame': 'sar_map'})
-    p = [params, over]
+    # 10 Dec: run modes for the last test day. cards:=false = a driving rehearsal with no cards on the course;
+    # people:=true = people on the court. Each loads a file from config/modes after car.yaml.
+    cards = LaunchConfiguration('cards').perform(context).lower() in ('true', '1', 'yes')
+    people = LaunchConfiguration('people').perform(context).lower() in ('true', '1', 'yes')
+    modes = []
+    if not cards:
+        modes.append(os.path.join(share, 'config', 'modes', 'no_cards.yaml'))
+    if people:
+        modes.append(os.path.join(share, 'config', 'modes', 'people.yaml'))
+    ex = LaunchConfiguration('exit_colour').perform(context).strip().lower()
+    if ex:
+        if ex not in ('start', 'yellow', 'blue', 'green', 'red'):
+            raise RuntimeError('exit_colour:=%s: use start, yellow, blue, green or red' % ex)
+        over['no_colour_exit'] = ex          # used when no SAFE card gave a star colour
+    print('[car.launch] MODE: cards %s, people %s%s' % ('ON the course' if cards else 'NONE (driving rehearsal)',
+                                                      'ON the court' if people else 'none',
+                                                      ', exit %s' % ex if ex else ''))
+    base = [params] + modes
+    p = base + [over]
     det = LaunchConfiguration('detector').perform(context).lower() in ('true', '1', 'yes')
     mis = LaunchConfiguration('mission').perform(context).lower() in ('true', '1', 'yes')
     manual = LaunchConfiguration('manual').perform(context).lower() in ('true', '1', 'yes')
@@ -93,15 +111,17 @@ def _nodes(context):
     ps = LaunchConfiguration('pixel_step').perform(context).strip()
     if ps:
         ds['pixel_step'] = int(ps)
-    nodes = [Node(package='sar_mission', executable='depth_scan', parameters=[params, ds],
+    nodes = [Node(package='sar_mission', executable='depth_scan', parameters=base + [ds],
                   output='both')]
     if known or guard:
         nodes.append(Node(package='sar_mission', executable='localizer',
-                          parameters=[params, {'start_corner': corner, 'course_file': course, 'prior_map': prior,
+                          parameters=base + [{'start_corner': corner, 'course_file': course, 'prior_map': prior,
                                                'odom_guard': guard}],
                           output='both'))
-    if known:
+    if known and not people:
         nodes.append(Node(package='sar_mission', executable='map_diff', parameters=p, output='both'))
+    elif known:
+        print('[car.launch] people:=true: map_diff left out (people\'s legs look like new card-sized objects)')
     if det:
         bd = {}
         rt = LaunchConfiguration('region_threads').perform(context).strip()
@@ -163,13 +183,21 @@ def _extras(context):
             shutil.copy2(os.path.join(share, 'config', f), sdir)
         except OSError:
             pass
+    for m, on in (('no_cards.yaml', LaunchConfiguration('cards').perform(context).lower() not in ('true', '1', 'yes')),
+                  ('people.yaml', LaunchConfiguration('people').perform(context).lower() in ('true', '1', 'yes'))):
+        if on:
+            try:
+                shutil.copy2(os.path.join(share, 'config', 'modes', m), os.path.join(sdir, 'mode_' + m))
+            except OSError:
+                pass
     try:
         shutil.copy2(_zed_override(context), os.path.join(sdir, 'zed_override.yaml'))   # the one this run used
     except OSError:
         pass
     with open(os.path.join(sdir, 'launch_args.txt'), 'w') as f:
         for k in ('start_corner', 'detector', 'mission', 'manual', 'prior_map', 'course_file', 'bag', 'monitor',
-                  'frames', 'frames_period', 'launch_zed', 'zed_profile', 'pixel_step', 'region_threads', 'detector_nice'):
+                  'frames', 'frames_period', 'launch_zed', 'zed_profile', 'pixel_step', 'region_threads', 'detector_nice',
+                  'cards', 'people', 'exit_colour'):
             f.write('%s: %s\n' % (k, LaunchConfiguration(k).perform(context)))
     repo = os.path.expanduser('~/mobile_robotics_challenge')
     try:
@@ -217,6 +245,13 @@ def generate_launch_description():
                                           'lite, lite_ultra, quality, ultra, pub_full, light, quality_full'),
         DeclareLaunchArgument('region_threads', default_value='',
                               description='card detector worker threads for this run (empty = car.yaml, 2; 0 = off)'),
+        DeclareLaunchArgument('cards', default_value='true',
+                              description='cards on the course; false = driving rehearsal (config/modes/no_cards.yaml)'),
+        DeclareLaunchArgument('people', default_value='false',
+                              description='people on the court (config/modes/people.yaml, no map_diff)'),
+        DeclareLaunchArgument('exit_colour', default_value='',
+                              description='exit when no SAFE card gives a star colour: start, yellow, blue, green, red '
+                                          '(empty = car.yaml no_colour_exit, start)'),
         DeclareLaunchArgument('detector_nice', default_value='10',
                               description='card detector CPU priority: nice value (0 = normal, 10 = after the '
                                           'depth scan / localizer / driver)'),

@@ -1,0 +1,6 @@
+# cards:=false (start_run.sh asks "Cards on the course?"): a driving rehearsal. The car drives the whole
+# search route, then leaves by the exit chosen with exit_colour:= (default: back to the start zone; with no
+# SAFE card there is no star colour to follow). The detector still runs, so the CPU load is the real one.
+mission_manager:
+  ros__parameters:
+    mopup_visits: false         # no detours to "cards" that can only be misreads

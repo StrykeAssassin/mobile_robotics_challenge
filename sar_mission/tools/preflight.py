@@ -43,7 +43,8 @@ def version(repo=REPO):
 def build_mismatches(src, share, lib):
     """Files whose installed copy differs from the repo's (or is missing)."""
     pairs = []
-    for f in glob.glob(os.path.join(src, 'config', '*.yaml')) + glob.glob(os.path.join(src, 'config', 'zed_profiles', '*.yaml')):
+    for f in glob.glob(os.path.join(src, 'config', '*.yaml')) + glob.glob(os.path.join(src, 'config', 'zed_profiles', '*.yaml')) + \
+            glob.glob(os.path.join(src, 'config', 'modes', '*.yaml')):
         pairs.append((f, os.path.join(share, os.path.relpath(f, src))))
     for f in glob.glob(os.path.join(src, 'launch', '*.launch.py')):
         pairs.append((f, os.path.join(share, os.path.relpath(f, src))))

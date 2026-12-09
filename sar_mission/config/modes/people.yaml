@@ -1,0 +1,14 @@
+# people:=true (start_run.sh asks "People on the court?"). Loaded after car.yaml, so these win.
+# What people on the court do to a run: legs look like card-sized new objects, someone standing still for a
+# few seconds becomes an obstacle in the planner's map, and a crowd hides the walls the localizer matches.
+# car.launch.py also leaves map_diff out (it would send the car to look at people's legs).
+path_planner:
+  ros__parameters:
+    grid_sticky: 0.6            # an obstacle that is no longer seen clears in ~3 s of viewing (0.15: ~20 s)
+    grid_l_max: 3.0             # (5.0) so a person who stood still for a while also clears quickly
+localizer:
+  ros__parameters:
+    min_explained: 0.3          # (0.2) hold the map correction when people hide most of the walls
+mission_manager:
+  ros__parameters:
+    wp_block_time: 10.0         # (20) a route point blocked this long (someone standing on it) is skipped

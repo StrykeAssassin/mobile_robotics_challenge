@@ -12,6 +12,42 @@ for a in "$@"; do
       [ "$OK" = "yes" ] || { echo "Stopped. Start again without detector:=false."; exit 1; } ;;
   esac
 done
+# 10 Dec: run modes. Asks whether cards and people are on the course (skip with CARDS=yes|no PEOPLE=yes|no,
+# or give cards:= / people:= yourself). No cards = a driving rehearsal: the whole route, then the exit you pick.
+has() { for a in "${@:2}"; do case "$a" in "$1":=*) return 0 ;; esac; done; return 1; }
+yn() {   # yn "question" VAR_DEFAULT -> true / false
+  local v="$2"
+  while true; do
+    if [ -z "$v" ]; then read -r -p "$1 (y/n): " v; fi
+    case "$(echo "$v" | tr '[:upper:]' '[:lower:]')" in
+      y|yes|true|1) echo true; return ;;
+      n|no|false|0) echo false; return ;;
+      *) v="" ;;
+    esac
+  done
+}
+EXTRA=()
+if ! has manual "$@"; then
+  if ! has cards "$@"; then
+    CARDS_ON=$(yn "Cards on the course?" "${CARDS:-}")
+    EXTRA+=("cards:=$CARDS_ON")
+  else
+    CARDS_ON=true; for a in "$@"; do case "$a" in cards:=false|cards:=no|cards:=0) CARDS_ON=false ;; esac; done
+  fi
+  if ! has people "$@"; then
+    EXTRA+=("people:=$(yn "People on the court?" "${PEOPLE:-}")")
+  fi
+  if [ "$CARDS_ON" = "false" ] && ! has exit_colour "$@"; then
+    E="${EXIT:-}"
+    while true; do
+      if [ -z "$E" ]; then read -r -p "No cards, so no star to follow. Exit by (start / yellow / blue / green / red) [start]: " E; E=${E:-start}; fi
+      E=$(echo "$E" | tr '[:upper:]' '[:lower:]' | tr -d ' ')
+      case "$E" in start|yellow|blue|green|red) break ;; *) echo "  '$E' is not one of them"; E="" ;; esac
+    done
+    EXTRA+=("exit_colour:=$E")
+  fi
+fi
+set -- "$@" "${EXTRA[@]}"
 # 9 Dec: the car ran older code than we thought (lite_ultra and region_threads:= silently did nothing)
 python3 "$(dirname "$0")/preflight.py" "$@"
 case $? in
@@ -44,6 +80,7 @@ echo
 mkdir -p ~/run_logs
 LOG=~/run_logs/run_$(date +%m%d_%H%M%S)_$C.log
 echo "Log: $LOG"
+echo "Launch arguments: $*"
 # Ctrl+C stops the launch, not this script: the report below still runs (a trap handler, not an ignore:
 # an ignored SIGINT would be inherited by ros2 launch, and Ctrl+C would no longer stop it)
 trap 'echo' INT
