@@ -231,7 +231,9 @@ def _zed_override(context):
         path = os.path.join(share, 'config', 'zed_profiles', prof + '.yaml')
         if os.path.exists(path):
             return path
-        print('[car.launch] zed_profile %s not found in config/zed_profiles: using zed_override.yaml' % prof)
+        # 9 Dec: this used to fall back to zed_override.yaml quietly (lite_ultra was not on the car)
+        raise RuntimeError('zed_profile %s is not in this build (config/zed_profiles): pull, cp -r to '
+                           '~/ros2_ws/src and colcon build, or pick another profile' % prof)
     return os.path.join(share, 'config', 'zed_override.yaml')
 
 
