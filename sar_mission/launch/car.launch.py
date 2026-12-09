@@ -107,7 +107,13 @@ def _nodes(context):
         rt = LaunchConfiguration('region_threads').perform(context).strip()
         if rt:
             bd['region_threads'] = int(rt)   # 9 Dec: compare 2 vs 0 worker threads without editing car.yaml
-        nodes.append(Node(package='sar_mission', executable='board_detector', parameters=p + [bd], output='both'))
+        # 9 Dec: with cards being read the CPU sat at 570-590% and the depth scan fell to 4.0-4.5/s (5-6 on
+        # 8 Dec). The detector runs at a lower priority (nice): spare CPU still goes to it, but the depth scan,
+        # localizer and driver are served first. detector_nice:=0 = same priority as the rest.
+        nice = LaunchConfiguration('detector_nice').perform(context).strip()
+        pre = 'nice -n %d' % int(nice) if nice and int(nice) > 0 else None
+        nodes.append(Node(package='sar_mission', executable='board_detector', parameters=p + [bd], output='both',
+                          prefix=pre))
     else:
         print('[car.launch] !! detector:=false: board_detector is NOT started, no card can be read this run')
     for exe in ('target_tracker', 'exit_detector') + (() if manual else ('path_planner', 'local_driver')):
@@ -163,7 +169,7 @@ def _extras(context):
         pass
     with open(os.path.join(sdir, 'launch_args.txt'), 'w') as f:
         for k in ('start_corner', 'detector', 'mission', 'manual', 'prior_map', 'course_file', 'bag', 'monitor',
-                  'frames', 'frames_period', 'launch_zed', 'zed_profile', 'pixel_step', 'region_threads'):
+                  'frames', 'frames_period', 'launch_zed', 'zed_profile', 'pixel_step', 'region_threads', 'detector_nice'):
             f.write('%s: %s\n' % (k, LaunchConfiguration(k).perform(context)))
     repo = os.path.expanduser('~/mobile_robotics_challenge')
     try:
@@ -211,6 +217,9 @@ def generate_launch_description():
                                           'lite, lite_ultra, quality, ultra, pub_full, light, quality_full'),
         DeclareLaunchArgument('region_threads', default_value='',
                               description='card detector worker threads for this run (empty = car.yaml, 2; 0 = off)'),
+        DeclareLaunchArgument('detector_nice', default_value='10',
+                              description='card detector CPU priority: nice value (0 = normal, 10 = after the '
+                                          'depth scan / localizer / driver)'),
         DeclareLaunchArgument('pixel_step', default_value='',
                               description='depth scan pixel step for this run (empty = car.yaml, 4)'),
         DeclareLaunchArgument('manual', default_value='false',
