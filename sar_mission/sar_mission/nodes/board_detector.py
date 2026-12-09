@@ -84,7 +84,7 @@ class BoardDetector(Node):
                                   required=False)
         self.last = 0.0
         self._searched = 0
-        self.executor = None
+        self.region_pool = None
         self.rec_pool = None
         self.matcher = None
         self.match_min_px = int(U.param(self, 'match_min_px', 40))
@@ -136,7 +136,7 @@ class BoardDetector(Node):
                             for k, v in tune.items():
                                 setattr(r2, k, v)
                             self.rec_pool.put(r2)
-                        self.executor = ThreadPoolExecutor(max_workers=nthreads)
+                        self.region_pool = ThreadPoolExecutor(max_workers=nthreads)
                 else:      # the older ORB-only matcher
                     self.matcher = CardMatcher(ref_dir, min_inliers=int(U.param(self, 'match_min_inliers', 15)))
                 self.get_logger().info('card %s: %d reference cards from %s' % (
@@ -303,7 +303,7 @@ class BoardDetector(Node):
         self.n_frames += 1
         colour = k % self.colour_every == 0
         recog = isinstance(self.matcher, CardRecognizer)
-        parallel = recog and self.executor is not None
+        parallel = recog and self.region_pool is not None
         # region searches: one shared budget (the ink-region fallback takes one on its frames); look
         # (tracked cards) and depth proposals take turns going first. On threads they start before the
         # whole-frame search (so they cannot skip what it finds: duplicates are dropped afterwards).
@@ -311,7 +311,7 @@ class BoardDetector(Node):
         futures = []
         if parallel:
             jobs = self._region_jobs(img, msg.header.frame_id, now, [], budget, k)
-            futures = [self.executor.submit(self._classify_job, img, job) for job in jobs]
+            futures = [self.region_pool.submit(self._classify_job, img, job) for job in jobs]
         if recog:
             found = self.matcher.find_all(img, max_cards=4, include_backs=True, colour_regions=colour,
                                           features=k % self.feature_every == 0,

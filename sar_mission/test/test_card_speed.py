@@ -136,3 +136,12 @@ def test_coarse_region_search_finds_the_card(recognizer):
     finally:
         recognizer.locate_shrink, recognizer.locate_top = old
     assert got == ['SAFE']
+
+
+def test_board_detector_does_not_set_node_executor():
+    # 9 Dec on the car: rclpy's Node.executor is a property that calls add_node on what it is given;
+    # self.executor = ThreadPoolExecutor(...) raised and turned the card recognizer off
+    import os
+    import re
+    src = open(os.path.join(os.path.dirname(__file__), '..', 'sar_mission', 'nodes', 'board_detector.py')).read()
+    assert not re.search(r'self\.executor\b', src)
