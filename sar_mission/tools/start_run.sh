@@ -12,6 +12,14 @@ for a in "$@"; do
       [ "$OK" = "yes" ] || { echo "Stopped. Start again without detector:=false."; exit 1; } ;;
   esac
 done
+# 9 Dec: the car ran older code than we thought (lite_ultra and region_threads:= silently did nothing)
+python3 "$(dirname "$0")/preflight.py" "$@"
+case $? in
+  2) echo "Stopped: fix the above first."; exit 1 ;;
+  1) read -r -p "   Type 'yes' to start anyway (anything else stops): " OK
+     [ "$OK" = "yes" ] || { echo "Stopped."; exit 1; } ;;
+esac
+echo
 C="${START_COLOUR:-}"
 while true; do
   if [ -z "$C" ]; then
