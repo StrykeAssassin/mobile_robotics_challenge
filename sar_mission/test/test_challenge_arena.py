@@ -218,3 +218,21 @@ def test_turnaround_lap_reaches_every_exit_along_a_wall():
     for x, y in turn:
         assert 0.9 < x < 8.85 and 1.25 < y < 5.15
 
+
+
+def test_judges_frame_red_corner_in_cm():
+    # TA, 10 Dec: origin at the red corner, x along the short (6.38 m) walls, y along the long (9.72 m) walls.
+    # Yellow's corner is (638, 0), green's (0, 972), blue's (638, 972). Our arena: red = NW, yellow = SW.
+    import math
+    from sar_mission.core.geometry import ArenaFrame, Pose2D
+    from sar_mission.core.semantic_map import answer_text
+    for start in (Pose2D(0.532, 0.378, 0.0), Pose2D(9.188, 6.002, math.pi)):    # yellow and green starts
+        a = ArenaFrame(start, arena_size=(9.72, 6.38))
+        f = S.answer_frame(a, 'red_corner', corner='NW')
+        for arena_xy, judges in (((0.0, 6.38), (0, 0)), ((0.0, 0.0), (638, 0)), ((9.72, 6.38), (0, 972)),
+                                 ((9.72, 0.0), (638, 972)), ((1.0, 6.0), (38, 100))):
+            x, y = f(*a.to_odom(*arena_xy))
+            assert (int(round(100 * x)), int(round(100 * y))) == judges
+    txt = answer_text([{'class': 'INJURED', 'x': 0.24, 'y': 0.37}, {'class': 'HOSTAGE', 'x': 1.3, 'y': 2.476}],
+                      header=False, fmt='class_cm')
+    assert txt == 'INJURED, 24, 37\nHOSTAGE, 130, 248\n'

@@ -60,15 +60,24 @@ class TargetTrackerNode(Node):
         self.answer_path = os.path.expanduser(U.param(self, 'answer_file', '~/sar_run/answer.csv'))
         self.answer_header = bool(U.param(self, 'answer_header', True))
         self.frame_name = str(U.param(self, 'answer_frame', 'start'))
+        self.answer_format = str(U.param(self, 'answer_format', 'xy_class'))
+        red = None
+        course = U.course_from_params(self)
+        if course and course.get('corner_colours'):
+            red = next((c for c, col in course['corner_colours'].items() if col == 'red'), None)
         self.to_answer = answer_frame(self.arena, self.frame_name,
-                                      list(U.param(self, 'answer_origin', [0.0, 0.0, 0.0])))
+                                      list(U.param(self, 'answer_origin', [0.0, 0.0, 0.0])), corner=red)
+        if self.frame_name == 'red_corner':
+            self.get_logger().info('answer coordinates: origin at the red zone\'s court corner (%s), x along the '
+                                   'short walls, y along the long walls, %s' % (red or 'NW, assumed',
+                                   'cm, "CLASS, x, y"' if self.answer_format == 'class_cm' else 'm'))
         self.run_dir = os.path.expanduser(U.param(self, 'run_dir', '~/sar_run'))
         self.map_period = float(U.param(self, 'map_period', 10.0))
         self.grid_msg = None
         self.trail = []
         # a new run starts with an empty answer file (scoring sheet 4.2: a restart clears it)
         try:
-            SM.write_answer(self.answer_path, [], self.answer_header)
+            SM.write_answer(self.answer_path, [], self.answer_header, fmt=self.answer_format)
         except OSError as e:
             self.get_logger().error('cannot write the answer file %s: %s' % (self.answer_path, e))
         self.depth = None
@@ -267,7 +276,7 @@ class TargetTrackerNode(Node):
 
     def write_answer(self):
         try:
-            SM.write_answer(self.answer_path, self.answer_entries(), self.answer_header)
+            SM.write_answer(self.answer_path, self.answer_entries(), self.answer_header, fmt=self.answer_format)
         except OSError as e:
             self.get_logger().warn('could not write %s: %s' % (self.answer_path, e), throttle_duration_sec=30.0)
 

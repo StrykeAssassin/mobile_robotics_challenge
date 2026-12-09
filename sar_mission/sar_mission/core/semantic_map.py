@@ -35,16 +35,21 @@ def _atomic_write(path, text):
     os.replace(tmp, path)
 
 
-def answer_text(entries, header=True, n=12):
+def answer_text(entries, header=True, n=12, fmt='xy_class'):
+    """fmt 'xy_class': "x,y,class" in metres (the old guess). fmt 'class_cm' (TA, 10 Dec): "CLASS, x, y" in
+    whole centimetres, e.g. "INJURED, 24, 37"; no header line."""
+    if fmt == 'class_cm':
+        return ''.join('%s, %d, %d\n' % (e['class'], int(round(100.0 * e['x'])), int(round(100.0 * e['y'])))
+                       for e in entries[:n])
     lines = ['x,y,class'] if header else []
     for e in entries[:n]:
         lines.append('%.2f,%.2f,%s' % (e['x'], e['y'], e['class']))
     return '\n'.join(lines) + '\n'
 
 
-def write_answer(path, entries, header=True, n=12):
+def write_answer(path, entries, header=True, n=12, fmt='xy_class'):
     """The judges' answer file (only the first n entries count; we never write more)."""
-    _atomic_write(path, answer_text(entries, header, n))
+    _atomic_write(path, answer_text(entries, header, n, fmt))
 
 
 def grid_image(data, unknown=205):

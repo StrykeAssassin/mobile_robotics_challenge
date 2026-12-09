@@ -259,7 +259,14 @@ class MissionManager(Node):
                  'time %.0f s, exit gate: %s (allowed by stars: %s)' % (
                      self.logic.elapsed(U.now_sec(self)), self.logic.exit_colour,
                      '/'.join(self._exit_info().get('allowed') or []) or 'none found'),
-                 '%-4s %-8s %-6s %-14s %-7s %s' % ('id', 'class', 'conf', 'arena x, y (m)', 'star', 'confirmed')]
+                 '%-4s %-8s %-6s %-14s %-16s %-7s %s' % ('id', 'class', 'conf', 'arena x, y (m)', 'judges x, y (cm)',
+                                                         'star', 'confirmed')]
+        # the judges' frame (TA, 10 Dec): origin at the red zone's court corner, x along the short walls
+        from ..core.score import answer_frame
+        red = None
+        if self.course and self.course.get('corner_colours'):
+            red = next((c for c, col in self.course['corner_colours'].items() if col == 'red'), None)
+        to_j = answer_frame(self.arena, 'red_corner', corner=red)
         unconfirmed = 0
         for r in sorted(self.targets, key=lambda r: r.get('id', 0)):
             if not r.get('confirmed'):
@@ -267,9 +274,10 @@ class MissionManager(Node):
                 continue
             if r.get('class') == 'NOT_TARGET':
                 continue
-            lines.append('%-4s %-8s %-6.2f %5.1f, %-8.1f %-7s %s' % (
-                r['id'], r['class'], r['confidence'], r['x'], r['y'], r.get('star') or '',
-                'yes' if r['confirmed'] else 'no'))
+            jx, jy = to_j(*self.arena.to_odom(r['x'], r['y']))
+            lines.append('%-4s %-8s %-6.2f %5.1f, %-8.1f %5d, %-10d %-7s %s' % (
+                r['id'], r['class'], r['confidence'], r['x'], r['y'], int(round(100 * jx)), int(round(100 * jy)),
+                r.get('star') or '', 'yes' if r['confirmed'] else 'no'))
         counts = {}
         for r in self.targets:
             if r.get('confirmed') and r.get('class') != 'NOT_TARGET':
