@@ -26,7 +26,10 @@ class PathPlanner(Node):
         self.sensor_offset = float(U.param(self, 'sensor_offset', 0.2))
         res = float(U.param(self, 'grid_resolution', 0.1))
         size = float(U.param(self, 'grid_size', 46.0))
-        self.grid = LiveGrid(-size / 2, -size / 2, size, res)
+        # people mode (10 Dec): someone standing still for a few seconds became an obstacle that took ~20 s of
+        # viewing to clear (sticky 0.15, l_max 5); grid_sticky / grid_l_max let it clear in a few seconds
+        self.grid = LiveGrid(-size / 2, -size / 2, size, res, sticky=float(U.param(self, 'grid_sticky', 0.15)),
+                             l_max=float(U.param(self, 'grid_l_max', 5.0)))
         arena = U.arena_from_params(self)
         prior = U.prior_from_params(self, arena)
         if prior is not None:

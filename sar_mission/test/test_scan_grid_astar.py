@@ -61,3 +61,32 @@ def test_astar_escapes_blocked_start_and_snaps_goal():
     assert plan(occ, (15, 15), (25, 25))         # start inside an inflated region
     g = nearest_free(occ, (15, 15))
     assert g is not None and not occ[g]
+
+
+def test_people_mode_grid_forgets_a_person_quickly():
+    # 10 Dec, people mode: a person who stood 1.5 m ahead for ~10 s and then left must not stay an obstacle
+    import math
+    from sar_mission.core.geometry import Pose2D
+    from sar_mission.core.grid import LiveGrid
+    from sar_mission.core.scan_utils import Scan
+    n = 61
+    ang0, inc = -0.5, 1.0 / (n - 1)
+
+    def scans_to_clear(**kw):
+        g = LiveGrid(-5, -5, 10, 0.1, **kw)
+        pose = Pose2D(0.0, 0.0, 0.0)
+        person = [1.5 if abs(ang0 + i * inc) < 0.08 else math.inf for i in range(n)]
+        empty = [math.inf] * n
+        for _ in range(45):                       # ~10 s at 4.5 scans/s
+            g.update(pose, Scan(person, ang0, inc, 0.05, 6.0), max_range=5.0)
+        r, c = g.to_cell(1.5, 0.0)
+        for k in range(200):
+            if g.L[r, c] <= g.occ_threshold:
+                return k
+            g.update(pose, Scan(empty, ang0, inc, 0.05, 6.0), max_range=5.0)
+        return 200
+
+    slow = scans_to_clear()                              # car.yaml defaults
+    fast = scans_to_clear(sticky=0.6, l_max=3.0)         # config/modes/people.yaml
+    assert slow > 60                                     # > 13 s of looking at the empty spot
+    assert fast <= 15                                    # ~3 s
