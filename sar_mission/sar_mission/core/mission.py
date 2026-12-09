@@ -43,7 +43,7 @@ class MissionParams(object):
         self.turn_radius = 1.65          # skip route points the car can't reach without a loop
         self.skip_unreachable = True     # (laps in the small arena: False, skipping cuts corners)
         # no star colour known when it is time to leave: 'start' = drive back to the start zone,
-        # 'nearest' = the nearest exit zone (before 6 Dec)
+        # 'nearest' = the nearest exit zone (before 6 Dec), or a zone colour (rehearsals with no cards)
         self.no_colour_exit = 'start'
         self.inspect_max_dist = 5.0
         self.inspect_cap = 35.0
@@ -589,7 +589,12 @@ class MissionLogic(object):
             colour = self.exit_colour
             gx, gy = self._gate_xy(colour, mats)[0]
             how = 'NO COLOUR KNOWN, keeping the gate picked before'
-        elif self.p.no_colour_exit == 'start':
+        elif self.p.no_colour_exit in self.gates_arena:
+            # a rehearsal with no cards on the course (start_run.sh): leave by this zone
+            colour = self.p.no_colour_exit
+            gx, gy = self._gate_xy(colour, mats)[0]
+            how = 'NO COLOUR KNOWN, the rehearsal exit (no_colour_exit %s)' % colour
+        elif self.p.no_colour_exit in ('start', self.start_gate):
             # no star colour found: back to the start zone
             colour = 'start' if not self.start_gate else self.start_gate
             gx, gy = self.arena.to_odom(*self.start_xy_arena)

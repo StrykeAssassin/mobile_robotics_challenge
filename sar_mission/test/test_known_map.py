@@ -275,3 +275,21 @@ def test_exit_corridors_on_the_scanned_court():
         along_end = (0.0, 1.0 if by > 3 else -1.0)
         assert m.corridor_clearance(bx, by, along_end, 4.6) >= 0.45
         assert m.corridor_clearance(bx, by, along_long, 4.6) < 0.45
+
+
+def test_rehearsal_exit_colour_with_no_cards():
+    # 10 Dec: runs with no cards on the course leave by a chosen zone (no_colour_exit = a colour)
+    arena = _arena('SW')
+    gates = W.default_gates(arena)          # red SW (start), blue SE, green NE, yellow NW
+    pose = Pose2D(*arena.to_odom(10.0, 10.0), 0.0)
+    m = MissionLogic(MissionParams(start_on='immediate', no_colour_exit='green'), arena, [(10, 10)],
+                     lambda xy, h: [(10, 10)], gates)
+    m.update(0.0, pose)
+    m._start_exit(1.0, pose, {}, {}, 'test')
+    assert m.state == EXIT and m.exit_colour == 'green'
+    # the start zone's own colour = back to the start zone
+    m2 = MissionLogic(MissionParams(start_on='immediate', no_colour_exit='red'), arena, [(10, 10)],
+                      lambda xy, h: [(10, 10)], gates)
+    m2.update(0.0, pose)
+    m2._start_exit(1.0, pose, {}, {}, 'test')
+    assert m2.exit_colour == m2.start_gate
