@@ -86,5 +86,11 @@ echo "Launch arguments: $*"
 trap 'echo' INT
 ros2 launch sar_mission car.launch.py prior_map:=course launch_zed:=true start_corner:="$C" "$@" 2>&1 | tee -i "$LOG"
 trap - INT
+# 10 Dec: keep this run's answer file, tracks and map (~/sar_run is cleared when the next run starts)
+RUN_DIR=$(grep -o "run folder: [^ ]*" "$LOG" | tail -1 | cut -d' ' -f3)
+if [ -n "$RUN_DIR" ] && [ -d ~/sar_run ]; then
+  cp -r ~/sar_run "$RUN_DIR/sar_run" && echo "Answer file and map saved to $RUN_DIR/sar_run"
+  [ -s ~/sar_run/answer.csv ] && { echo "--- answer.csv ---"; cat ~/sar_run/answer.csv; echo "------------------"; }
+fi
 # 8 Dec: load vs quality of this run, and a row in ~/run_logs/runs_summary.csv (tools/run_report.py)
 python3 "$(dirname "$0")/run_report.py" 2>&1 | tee -a "$LOG"
