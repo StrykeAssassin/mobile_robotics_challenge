@@ -219,6 +219,15 @@ mission_manager:
     gate_half_size: 0.45
     gate_stop_dist: 1.0         # stopped within 1 m of the zone centre (end wall ahead) for gate_stop_time s
     gate_stop_time: 6.0         # = in the zone (pose a little off: the hard stop ends it short of the centre)
+    # 10 Dec (rules): the whole car, all 4 wheels, must be inside the exit zone. exit_footprint: exited only when
+    # the car's outline is inside the zone by exit_margin (the rules above let it stop with the rear wheels out:
+    # pose within 0.3 m of the centre = the rear 0.2 m outside), and the gate point is moved in so the middle of
+    # the car ends on the zone's centre. The pose is the camera: car_front ahead of it, car_rear behind it.
+    exit_footprint: true
+    car_front: 0.05
+    car_rear: 0.45              # = local_driver's rear_offset
+    car_half_width: 0.15
+    exit_margin: 0.05
     exit_corridor_clear: 0.45   # known map: drive into a zone only along a wall whose corridor is this clear of
                                 # mapped pieces (squash court: the end walls; cones and a box block the long walls).
                                 # Sim, scanned court, 24 runs: right exit 4 -> 8. 0 = off

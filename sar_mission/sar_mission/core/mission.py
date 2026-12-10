@@ -80,6 +80,16 @@ class MissionParams(object):
         self.mat_max_offset = 0.0       # >0: ignore mat sightings this far from the configured zone
         self.mopup_visits = True         # MOPUP: drive to unread / low-confidence cards (False: laps only)
         self.exit_via_route = False      # leave along the current lap until it passes the exit approach
+        # 10 Dec (rules): the run ends only with the WHOLE car (all 4 wheels) inside the exit zone.
+        # exit_footprint: exited = the car's outline (pose -> car_front ahead, car_rear behind,
+        # car_half_width each side) inside the zone by exit_margin; the old gate_tolerance /
+        # gate_half_size / gate_stop rules let the car stop with its rear wheels outside. The gate point
+        # is moved in so the middle of the car, not the pose, ends on the zone's centre.
+        self.exit_footprint = False
+        self.car_front = 0.25            # pose -> front bumper (real car: the pose is the camera, 0.05)
+        self.car_rear = 0.25             # pose -> rear bumper (real car: 0.45)
+        self.car_half_width = 0.15
+        self.exit_margin = 0.05
         for k, v in kw.items():
             if not hasattr(self, k):
                 raise AttributeError('unknown mission param %s' % k)
@@ -277,7 +287,8 @@ class MissionLogic(object):
                 self._choose_gate(now, pose, exit_info, mats)
             elif self.exit_colour in mats:
                 mx, my = mats[self.exit_colour]
-                if math.hypot(mx - self.exit_target[0], my - self.exit_target[1]) > 0.3:
+                gx0, gy0 = getattr(self, '_gate_raw', None) or self.exit_target   # before _deepen
+                if math.hypot(mx - gx0, my - gy0) > 0.3:
                     self._choose_gate(now, pose, exit_info, mats, quiet=True)
             gx, gy = self.exit_target
             if self._at_gate(pose, now):
@@ -620,11 +631,13 @@ class MissionLogic(object):
             # (rebuilding the lap here would send the car round again)
             ddx, ddy, run_in = self._exit_run
             bx, by = self.arena.to_arena(gx, gy)
-            self.route[-2:] = [self.arena.to_odom(bx - run_in * ddx, by - run_in * ddy), (gx, gy)]
-            self.exit_target = (gx, gy)
+            self._gate_raw = (gx, gy)
+            self.exit_target = self._deepen(gx, gy)
+            self.route[-2:] = [self.arena.to_odom(bx - run_in * ddx, by - run_in * ddy), self.exit_target]
             return
         self.exit_colour = colour
         self.exit_target = (gx, gy)
+        self._gate_raw = (gx, gy)
         self._exit_run = None
         lead = []
         lap = None
@@ -663,7 +676,8 @@ class MissionLogic(object):
                 lead = lap[:j + 1]
                 if lead and math.hypot(lead[-1][0] - approach[0], lead[-1][1] - approach[1]) < 0.8:
                     lead = lead[:-1]
-        self.route = lead + [approach, (gx, gy)]
+        self.exit_target = self._deepen(gx, gy)
+        self.route = lead + [approach, self.exit_target]
         self.idx = 0
         self.best_d = None
         if not quiet:
@@ -707,9 +721,44 @@ class MissionLogic(object):
         n = max(2, int(length / step))
         return min(self.corridor_fn(bx - d[0] * step * k, by - d[1] * step * k) for k in range(n + 1))
 
+    def _zone_rect(self, gx, gy):
+        """The corner zone at (gx, gy) (odom): (x0, y0, x1, y1), arena frame."""
+        a = self.arena
+        bx, by = a.to_arena(gx, gy)
+        zx = getattr(a, 'zone_x', getattr(a, 'zone', 1.5))
+        zy = getattr(a, 'zone_y', getattr(a, 'zone', 1.5))
+        x0 = 0.0 if bx < a.size_x / 2 else a.size_x - zx
+        y0 = 0.0 if by < a.size_y / 2 else a.size_y - zy
+        return x0, y0, x0 + zx, y0 + zy
+
+    def car_overhang(self, pose, rect):
+        """How far the car's outline reaches outside rect (m; negative = inside with that much room)."""
+        ax, ay = self.arena.to_arena(pose.x, pose.y)
+        yaw = self.arena.yaw_to_arena(pose.yaw)
+        c, s = math.cos(yaw), math.sin(yaw)
+        x0, y0, x1, y1 = rect
+        out = -1e9
+        for a in (-self.p.car_rear, self.p.car_front):
+            for b in (-self.p.car_half_width, self.p.car_half_width):
+                px, py = ax + c * a - s * b, ay + s * a + c * b
+                out = max(out, x0 - px, px - x1, y0 - py, py - y1)
+        return out
+
+    def _deepen(self, gx, gy):
+        """Gate point moved in along the run-in so the middle of the car, not the pose, ends there."""
+        ahead = 0.5 * (self.p.car_rear - self.p.car_front)
+        run = getattr(self, '_exit_run', None)
+        if not self.p.exit_footprint or abs(ahead) < 1e-3 or not run:
+            return gx, gy
+        bx, by = self.arena.to_arena(gx, gy)
+        return self.arena.to_odom(bx + ahead * run[0], by + ahead * run[1])
+
     def _at_gate(self, pose, now=0.0):
         """Exited when near the gate centre; or inside the zone and no longer getting closer
-        (e.g. the fence or an obstacle stops us short of the centre)."""
+        (e.g. the fence or an obstacle stops us short of the centre).
+        exit_footprint: only when the whole car is inside the zone (all four wheels, 10 Dec)."""
+        if self.p.exit_footprint:
+            return self.car_overhang(pose, self._zone_rect(*self.exit_target)) <= -self.p.exit_margin
         gx, gy = self.exit_target
         d = math.hypot(pose.x - gx, pose.y - gy)
         if d < self.p.gate_tolerance:

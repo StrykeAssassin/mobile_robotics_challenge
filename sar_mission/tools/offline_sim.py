@@ -259,6 +259,10 @@ def run(seed, args, verbose=False):
             mp.turn_radius = float(cy['mission'].get('skip_radius', args.skip_radius))
             if args.pass_window:
                 mp.wp_pass_window = args.pass_window
+    # the simulated pose is the middle of the car (the real car's is the camera, 0.2 m ahead of it):
+    # the exit's footprint check uses the simulated car's own outline, not car.yaml's
+    mp.car_front = mp.car_rear = CAR_HALF[0]
+    mp.car_half_width = CAR_HALF[1]
     if args.route_inspect:          # given on the command line: beats car.yaml
         mp.route_inspect = args.route_inspect
     if args.cheap_dist > 0:
