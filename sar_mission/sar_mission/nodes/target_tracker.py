@@ -63,6 +63,12 @@ class TargetTrackerNode(Node):
         self.frame_name = str(U.param(self, 'answer_frame', 'start'))
         self.answer_format = str(U.param(self, 'answer_format', 'xy_class'))
         self.clamp_answers = bool(U.param(self, 'answer_clamp', True))
+        self.snap_max = float(U.param(self, 'answer_snap_max', 0.8))
+        course_pieces = (U.course_from_params(self) or {}).get('obstacles') or []
+        self.snap_pieces = course_pieces if bool(U.param(self, 'answer_snap', True)) else []
+        if self.snap_pieces:
+            self.get_logger().info('answer positions: cards within %.1f m of one of the %d pieces go onto it'
+                                   % (self.snap_max, len(self.snap_pieces)))
         red = None
         course = U.course_from_params(self)
         if course and course.get('corner_colours'):
@@ -272,10 +278,14 @@ class TargetTrackerNode(Node):
         out = []
         for e in self.tracker.answer(None, n=12):
             ox, oy = e['x'], e['y']
+            ax, ay = self.arena.to_arena(ox, oy)
+            if self.snap_pieces:
+                # 10 Dec: the cards stand on the measured pieces; one near a piece goes onto its outline
+                (ax, ay), _ = AF.snap_to_piece(ax, ay, self.snap_pieces, self.snap_max)
             if self.clamp_answers:
                 # 10 Dec: drift put cards outside the court; only positions on the court can score
-                ax, ay = AF.clamp_to_court(*self.arena.to_arena(ox, oy), self.arena.size_x, self.arena.size_y)
-                ox, oy = self.arena.to_odom(ax, ay)
+                ax, ay = AF.clamp_to_court(ax, ay, self.arena.size_x, self.arena.size_y)
+            ox, oy = self.arena.to_odom(ax, ay)
             fx, fy = self.to_answer(ox, oy)
             r = SM.entry_record(dict(e, x=round(fx, 2), y=round(fy, 2)), (ox, oy))
             out.append(r)

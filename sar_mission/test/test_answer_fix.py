@@ -1,7 +1,12 @@
 """Answer positions: last fixes before the answer file is written (core/answer_fix.py)."""
 import pytest
 
-from sar_mission.core.answer_fix import clamp_to_court
+import math
+
+from sar_mission.core.answer_fix import clamp_to_court, piece_outline_point, snap_to_piece
+
+CONE = {'type': 'cone', 'x': 5.80, 'y': 5.20, 'sx': 0.48, 'sy': 0.48}                              # piece 10
+LONG_BOX = {'type': 'box', 'x': 5.19, 'y': 3.10, 'yaw': math.radians(26), 'sx': 1.24, 'sy': 0.23}  # piece 6
 
 
 def test_positions_outside_the_court_are_pulled_onto_it():
@@ -13,3 +18,27 @@ def test_positions_outside_the_court_are_pulled_onto_it():
 
 def test_positions_on_the_court_are_unchanged():
     assert clamp_to_court(3.21, 4.56, 9.72, 6.38) == (3.21, 4.56)
+
+
+def test_a_card_near_a_cone_goes_onto_its_side():
+    (x, y), i = snap_to_piece(5.80 + 0.70, 5.20, [LONG_BOX, CONE])
+    assert i == 1
+    assert (x, y) == pytest.approx((5.80 + 0.24, 5.20))
+
+
+def test_a_card_near_the_long_box_goes_onto_the_face_it_was_seen_on():
+    c, s = math.cos(math.radians(26)), math.sin(math.radians(26))
+    # 0.5 m out from the middle of one long face, and 0.05 m inside the other
+    for off, side in ((0.115 + 0.5, 1), (-(0.115 - 0.05), -1)):
+        (x, y), i = snap_to_piece(5.19 - s * off, 3.10 + c * off, [LONG_BOX, CONE])
+        assert i == 0
+        assert (x, y) == pytest.approx((5.19 - s * 0.115 * side, 3.10 + c * 0.115 * side))
+
+
+def test_a_card_far_from_every_piece_stays_where_it_is():
+    assert snap_to_piece(1.0, 1.0, [LONG_BOX, CONE], max_dist=0.8) == ((1.0, 1.0), None)
+
+
+def test_outline_distance():
+    _, d = piece_outline_point(5.80 + 1.24, 5.20, CONE)
+    assert d == pytest.approx(1.0)
