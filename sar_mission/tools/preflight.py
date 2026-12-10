@@ -11,6 +11,13 @@ Prints the code version the car is on, then checks:
   * the build matches the repo (the ROS workspace holds a COPY: a pull without
     cp -r + colcon build leaves the old code running)                                     (else: ASK)
 Exit code 0 = all fine, 1 = ask before going on, 2 = stop.
+
+10 Dec: also WARNS (never stops or asks: a run started over ssh can't answer) about what cost us runs:
+  * region_threads:=0 (the detector's worker threads off: slower card reading)
+  * a process eating CPU before the run (the Settings window, the crash reporter, joy_node spinning
+    with the controller off: 2 of 6 cores gone, depth scans at 2.6/s)
+  * remote_control (micro_ros_agent) or car_control not running, or running twice
+  * the Arduino's USB port missing; a mission still running from before
 """
 import glob
 import os
@@ -88,6 +95,77 @@ def check_args(args, share):
     return bad
 
 
+HINTS = {'gnome-control-c':   'the Settings window: close it',
+         'whoopsie': 'the crash reporter: sudo systemctl mask --now whoopsie',
+         'joy_node': 'the controller is probably off: turn it on (joy_node spins without it)'}
+
+
+def processes(sample=1.0):
+    """[(pid, name, command line, % of one core over `sample` s)] from /proc (Linux), or None."""
+    import time
+    if not os.path.isdir('/proc/self'):
+        return None
+
+    def ticks():
+        out = {}
+        for d in os.listdir('/proc'):
+            if not d.isdigit():
+                continue
+            try:
+                st = open('/proc/%s/stat' % d).read()
+                name = st[st.index('(') + 1:st.rindex(')')]
+                f = st[st.rindex(')') + 2:].split()
+                cmd = open('/proc/%s/cmdline' % d, 'rb').read().replace(b'\0', b' ').decode('utf-8', 'replace').strip()
+                out[int(d)] = (name, cmd, int(f[11]) + int(f[12]))
+            except (OSError, ValueError, IndexError):
+                continue
+        return out
+    a = ticks()
+    time.sleep(sample)
+    b = ticks()
+    hz = float(os.sysconf('SC_CLK_TCK')) if hasattr(os, 'sysconf') else 100.0
+    return [(pid, name, cmd, 100.0 * (t - a[pid][2]) / hz / sample if pid in a else 0.0)
+            for pid, (name, cmd, t) in b.items()]
+
+
+def system_warnings(args, procs, devices, me=None):
+    """Warnings only (never stop a run). procs: processes() output or None; devices: /dev/ttyACM* found."""
+    w = []
+    if any(a.replace(' ', '') == 'region_threads:=0' for a in args):
+        w.append('region_threads:=0: the card detector runs without its worker threads (10 Dec: 0.84 vs 0.94 '
+                 'frames/s, blue star seen 14 vs 46 times). Leave it out unless you are testing that')
+    if procs is None:
+        return w
+    procs = [p for p in procs if p[0] != me and 'preflight' not in p[2]]
+    for pid, name, cmd, cpu in sorted(procs, key=lambda p: -p[3]):
+        if cpu >= 40.0 and 'sar_mission' not in cmd:        # a mission still running: its own warning below
+            hint = next((h for k, h in HINTS.items() if name.startswith(k)), 'nothing should be busy before the run')
+            w.append('%s (pid %d) is using %.0f%% of a core: %s' % (name, pid, cpu, hint))
+    # "not running": the name nowhere in any command line (however it was started); "twice": count the
+    # agent program itself / the car_control launches, not the ros2 wrappers around them
+    if not any('micro_ros_agent' in p[2] or 'micro-ros-agent' in p[2] for p in procs):
+        w.append('remote_control (micro_ros_agent) is not running: the car will not drive. Start it, then reset the Arduino')
+    else:
+        agents = [p for p in procs if p[1] in ('micro_ros_agent', 'micro-ros-agent')]
+        if len(agents) > 1:
+            w.append('remote_control (micro_ros_agent) is running %d times (pid %s): they fight over the Arduino. '
+                     'Stop them all, start one, reset the Arduino' % (len(agents), ', '.join(str(p[0]) for p in agents)))
+    if not any('car_control' in p[2] for p in procs):
+        w.append('car_control is not running: the car will not drive (ros2 launch car_control car_control.launch.py)')
+    else:
+        cc = [p for p in procs if p[1] == 'ros2' and ' launch car_control' in p[2]]
+        if len(cc) > 1:
+            w.append('car_control is running %d times (pid %s): stop the extra ones'
+                     % (len(cc), ', '.join(str(p[0]) for p in cc)))
+    if not devices:
+        w.append('no Arduino USB port (/dev/ttyACM*): replug the Arduino cable')
+    old = [p for p in procs if p[1] == 'ros2' and ' launch sar_mission' in p[2]]
+    if old:
+        w.append('a mission is still running (pid %s): stop it first (Ctrl+C, or pkill -INT -f "ros2 launch sar_mission")'
+                 % ', '.join(str(p[0]) for p in old[:3]))
+    return w
+
+
 def main(argv):
     src, share, lib = pkg_dirs()
     head, local = version()
@@ -105,15 +183,22 @@ def main(argv):
             ask.append('the build is not the code in %s (%d files): %s%s\n     fix: cp -r %s ~/ros2_ws/src/ && '
                        'cd ~/ros2_ws && colcon build --packages-select sar_mission'
                        % (REPO, len(mm), ', '.join('%s (%s)' % m for m in mm[:4]), ' ...' if len(mm) > 4 else '', src))
+    try:
+        warn = system_warnings(argv, processes(), glob.glob('/dev/ttyACM*'), me=os.getpid())
+    except Exception as e:                    # a broken check must never get in the way of a run
+        warn = ['(the extra checks failed: %s)' % e]
     for s in stop:
         print('!! STOP: %s' % s)
     for s in ask:
         print('!  %s' % s)
+    for s in warn:
+        print('!  WARNING: %s' % s)
     if stop:
         return 2
     if ask:
         return 1
-    print('Preflight OK: build matches the repo, arguments known.')
+    print('Preflight OK: build matches the repo, arguments known%s.' % (
+        ' (read the warnings above)' if warn else ''))
     return 0
 
 
