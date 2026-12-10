@@ -72,6 +72,10 @@ def _nodes(context):
     if LaunchConfiguration('test_mode').perform(context).lower() in ('true', '1', 'yes'):
         # practice run with a hard time cap (seconds from the first move): search, exit, stop
         over.update({'lanes_end': 30.0, 'ring_end': 40.0, 'forced_exit': 60.0, 'estop': 90.0})
+    elif LaunchConfiguration('slot_mode').perform(context).lower() in ('true', '1', 'yes'):
+        # 11 Dec: the 15-minute court slot: a real mission cut to 6 min (search until 4:30, leave by 5:00,
+        # stop at 6:00), so one run shows the search, the drift, the card reading and the exit
+        over.update({'lanes_end': 120.0, 'ring_end': 270.0, 'forced_exit': 300.0, 'estop': 360.0})
     known = bool(prior)
     if corner == 'AUTO' and not known:
         print('[car.launch] start_corner:=auto needs the map (prior_map:=course): using SW')
@@ -234,6 +238,8 @@ def generate_launch_description():
         DeclareLaunchArgument('odom_guard', default_value='true',
                               description='remove ZED tracking jumps (localizer node); false = raw ZED odometry'),
         DeclareLaunchArgument('test_mode', default_value='false', description='short run: car stops 90 s after it first moves'),
+        DeclareLaunchArgument('slot_mode', default_value='false',
+                              description='6 min mission: search to 4:30, exit by 5:00, car stops at 6:00'),
         DeclareLaunchArgument('bag', default_value='true', description='record a small rosbag of the run'),
         DeclareLaunchArgument('monitor', default_value='true',
                               description='log the Jetson load every second to ~/run_logs/<run>/jetson.csv'),
