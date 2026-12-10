@@ -91,12 +91,18 @@ class OdomGuard(object):
     the distance the odometry moved, capped at v_max (a jump moves the pose far faster than the car
     can drive). When tracking is good again, G is reset so the guarded pose carries on from the
     dead-reckoned one: the 14 deg turn of a jump never reaches the map.
+    10 Dec: the car stood still by the blue zone (motors on stop) while the ZED pose ran 11 m in 20 s;
+    the 0.6 m/s cap still let the guarded pose slide 5 m. update(..., moving=False) (the motors are on
+    stop) holds the position while BAD; only the heading follows the gyro. moving=None: not known,
+    the old cap.
     Pose objects need .x .y .yaw and a constructor Pose(x, y, yaw) (core/geometry.Pose2D)."""
 
-    def __init__(self, pose_cls, check=None, v_max=0.6):
+    def __init__(self, pose_cls, check=None, v_max=0.6, still_tol=0.25):
         self.P = pose_cls
         self.check = check or TrackingCheck()
         self.v_max = v_max
+        self.still_tol = still_tol                  # m in one window: more than this with the motors on stop = BAD
+        self.raw_win = deque()                      # (t, raw) over the last window, since the motors stopped
         self.G = (0.0, 0.0, 0.0)                    # correction: guarded = G o raw
         self.hist = deque()                         # (t, guarded pose, gyro yaw) of good updates
         self.dr = None                              # dead-reckoned pose while BAD
@@ -117,9 +123,26 @@ class OdomGuard(object):
         c, s = math.cos(yaw), math.sin(yaw)
         return (want.x - (c * raw.x - s * raw.y), want.y - (s * raw.x + c * raw.y), yaw)
 
-    def update(self, t, raw, z=0.0):
-        """raw odometry pose at time t (s) -> guarded pose."""
+    def update(self, t, raw, z=0.0, moving=None):
+        """raw odometry pose at time t (s) -> guarded pose. moving: False if the motors are on stop
+        (then a BAD update can't move the pose), True if driving, None if not known."""
         ok = self.check.add_odom(t, raw.yaw, z)
+        if moving is not False:
+            self.raw_win.clear()                    # only count motion since the motors went to stop
+        else:
+            self.raw_win.append((t, raw))
+            while len(self.raw_win) > 2 and self.raw_win[1][0] <= t - self.check.window:
+                self.raw_win.popleft()
+        if moving is False and self.still_tol > 0:
+            r0 = self.raw_win[0][1]
+            moved = math.hypot(raw.x - r0.x, raw.y - r0.y)
+            if moved > self.still_tol:
+                # the motors are on stop but the camera says the car moved: the tracking is wrong
+                if t >= self.check.bad_until:
+                    self.check.events += 1
+                    self.check.last_reason = 'moved %.2f m with the motors on stop' % moved
+                self.check.bad_until = t + self.check.hold
+                ok = False
         prev = self.last
         self.last = (t, raw)
         if not ok:
@@ -137,7 +160,7 @@ class OdomGuard(object):
             g = self.check.gyro_yaw
             yaw = _wrap(pose0.yaw + (g - gyro0))
             step = 0.0
-            if prev is not None:
+            if prev is not None and moving is not False:
                 dt = max(t - prev[0], 0.0)
                 dx, dy = raw.x - prev[1].x, raw.y - prev[1].y
                 along = dx * math.cos(prev[1].yaw) + dy * math.sin(prev[1].yaw)

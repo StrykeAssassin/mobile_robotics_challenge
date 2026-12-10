@@ -27,7 +27,7 @@ import numpy as np
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from sensor_msgs.msg import Imu, LaserScan
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Int32, String
 import tf2_ros
 
 from ..core.geometry import Pose2D, quat_from_yaw
@@ -97,11 +97,20 @@ class Localizer(Node):
                                 yaw_tol_deg=float(U.param(self, 'guard_yaw_tol_deg', 3.0)),
                                 z_tol=float(U.param(self, 'guard_z_tol', 0.10)),
                                 hold=float(U.param(self, 'guard_hold', 2.0)))
-            self.guard = OdomGuard(Pose2D, chk, v_max=float(U.param(self, 'guard_v_max', 0.6)))
+            self.guard = OdomGuard(Pose2D, chk, v_max=float(U.param(self, 'guard_v_max', 0.6)),
+                                   still_tol=float(U.param(self, 'guard_still_tol', 0.25)))
             self.imu_clock = ClockStep()
             self.imu_steps_logged = 0
             self.create_subscription(Imu, U.param(self, 'imu_topic', '/zed/zed_node/imu/data'), self.on_imu,
                                      U.SENSOR_QOS)
+            # 10 Dec: what reaches the motors (steering*1000 + throttle, hand or autonomous). While the
+            # tracking is jumping and the motors are on stop, the guard holds the position.
+            self.stop_throttle = int(U.param(self, 'stop_throttle', 100))
+            self.roll_time = float(U.param(self, 'guard_roll_time', 0.7))   # it rolls on after a stop
+            self.motor_seen = None                # wall time of the last motor command
+            self.motor_go = None                  # wall time of the last command that wasn't stop
+            self.create_subscription(Int32, U.param(self, 'motor_topic', '/micro_ros_arduino_subscriber'),
+                                     self.on_motor, U.SENSOR_QOS)
         self.ok_pub = self.create_publisher(Bool, '/sar/tracking_ok', U.RELIABLE_QOS)
         self.was_ok = True
         if not self.enabled:
@@ -159,12 +168,25 @@ class Localizer(Node):
                                    % self.imu_clock.correction)
         self.guard.add_gyro(t, msg.angular_velocity.z)
 
+    def on_motor(self, msg):
+        now = U.now_sec(self)
+        self.motor_seen = now
+        if int(msg.data) % 1000 != self.stop_throttle:
+            self.motor_go = now
+
+    def moving(self):
+        """False: the motors have been on stop for roll_time; True: driving; None: no motor topic."""
+        now = U.now_sec(self)
+        if self.motor_seen is None or now - self.motor_seen > 1.0:
+            return None
+        return self.motor_go is not None and now - self.motor_go < self.roll_time
+
     def on_odom(self, msg):
         raw, _ = U.pose_from_odom(msg)
         self.raw_zed = raw
         if self.guard is not None:
             t = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
-            raw = self.guard.update(t, raw, msg.pose.pose.position.z)
+            raw = self.guard.update(t, raw, msg.pose.pose.position.z, moving=self.moving())
             ok = not self.guard.bad
             if ok != self.was_ok:
                 if not ok:

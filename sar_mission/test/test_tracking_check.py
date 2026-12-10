@@ -65,6 +65,29 @@ def test_bad_tracking_holds_then_recovers():
     assert g.n_jumps == 1 and not g.bad
 
 
+def standing_still_while_the_zed_runs(moving):
+    """10 Dec 15:45: the car stood by the blue zone, motors on stop; the ZED pose jumped in height and
+    then ran off at ~0.5 m/s for 15 s. Returns the guarded pose at the end."""
+    g = OdomGuard(Pose2D, TrackingCheck())
+    t, rx, out = 0.0, 0.0, None
+    z = 0.0
+    while t < 20.0:
+        g.add_gyro(t, 0.0)
+        if t >= 3.0:
+            z, rx = 0.15, rx + 0.5 / 15.0          # the camera's pose runs off; the car doesn't move
+        out = g.update(t, Pose2D(rx, 0.0, 0.0), z, moving=moving)
+        t += 1 / 15.0
+    return g, out
+
+
+def test_motors_on_stop_hold_the_position_while_tracking_is_bad():
+    g, out = standing_still_while_the_zed_runs(moving=False)
+    assert g.n_jumps >= 1
+    assert math.hypot(out.x, out.y) < 0.1
+    _, old = standing_still_while_the_zed_runs(moving=None)     # unknown: the old 0.6 m/s cap
+    assert old.x > 3.0
+
+
 def test_grid_keep_mask_stops_mapping_outside_the_court():
     st = start_pose_from_corner('SW', [9.72, 6.38], 0.75)
     arena = ArenaFrame(st, [9.72, 6.38], zone=1.5)

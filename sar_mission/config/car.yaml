@@ -151,6 +151,15 @@ localizer:
     guard_z_tol: 0.10
     guard_hold: 2.0
     guard_v_max: 0.6            # m/s: a jump moves the pose faster than the car can drive
+    # 10 Dec 15:45: parked by its exit, motors on stop, the ZED pose ran 11 m and the estimate followed
+    # 5.5 m to the opposite corner. While the motors are on stop (motor_topic, throttle stop_throttle,
+    # guard_roll_time s after the last go) the position is held during a jump, and the camera claiming
+    # more than guard_still_tol m of motion counts as a jump. Replayed on the 10 Dec bags: 15:45 ends at
+    # blue instead of green, 15:30 at blue instead of yellow; no false alarms after stops.
+    motor_topic: "/micro_ros_arduino_subscriber"
+    stop_throttle: 100
+    guard_roll_time: 0.7
+    guard_still_tol: 0.25
     court_walls: false          # true: with no prior_map, correct drift against the court's four walls
                                 # (sim, wonky car: position error 0.2-0.5 -> 0.03-0.15 m; same score).
                                 # Needs the right start_corner (the start check says)
