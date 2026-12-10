@@ -3,7 +3,7 @@ import pytest
 
 import math
 
-from sar_mission.core.answer_fix import clamp_to_court, piece_outline_point, snap_to_piece
+from sar_mission.core.answer_fix import clamp_to_court, drop_duplicates, piece_outline_point, snap_to_piece
 
 CONE = {'type': 'cone', 'x': 5.80, 'y': 5.20, 'sx': 0.48, 'sy': 0.48}                              # piece 10
 LONG_BOX = {'type': 'box', 'x': 5.19, 'y': 3.10, 'yaw': math.radians(26), 'sx': 1.24, 'sy': 0.23}  # piece 6
@@ -42,3 +42,14 @@ def test_a_card_far_from_every_piece_stays_where_it_is():
 def test_outline_distance():
     _, d = piece_outline_point(5.80 + 1.24, 5.20, CONE)
     assert d == pytest.approx(1.0)
+
+
+def test_one_card_seen_twice_is_one_line_and_the_next_card_moves_up():
+    def e(c, x, y):
+        return {'class': c, '_ax': x, '_ay': y}
+    # two sightings of one THREAT snapped onto the same face of the cone, an INJURED card on that cone
+    # too, and a second THREAT card elsewhere
+    entries = [e('THREAT', 6.04, 5.20), e('INJURED', 6.03, 5.22), e('THREAT', 6.03, 5.31),
+               e('THREAT', 2.0, 1.0)]
+    assert drop_duplicates(entries, 0.4) == [entries[0], entries[1], entries[3]]
+    assert drop_duplicates(entries, 0.0) == entries

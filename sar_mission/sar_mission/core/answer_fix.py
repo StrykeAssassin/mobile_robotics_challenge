@@ -53,3 +53,17 @@ def snap_to_piece(ax, ay, pieces, max_dist=0.8):
     if best is None or best[1] > max_dist:
         return (float(ax), float(ay)), None
     return best[0], best[2]
+
+
+def drop_duplicates(entries, radius=0.4):
+    """entries (best first), each with 'class' and arena '_ax', '_ay': an entry of the same class within
+    radius m of a better one is the same card seen again from a drifted position (after snapping,
+    sightings of one card land on the same spot of its piece). Two different cards of one class on one
+    piece face stand further apart than this. Returns the kept entries, best first."""
+    kept = []
+    for e in entries:
+        if any(k['class'] == e['class'] and math.hypot(k['_ax'] - e['_ax'], k['_ay'] - e['_ay']) < radius
+               for k in kept):
+            continue
+        kept.append(e)
+    return kept

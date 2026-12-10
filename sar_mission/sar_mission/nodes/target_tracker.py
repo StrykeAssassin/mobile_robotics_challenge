@@ -64,6 +64,7 @@ class TargetTrackerNode(Node):
         self.answer_format = str(U.param(self, 'answer_format', 'xy_class'))
         self.clamp_answers = bool(U.param(self, 'answer_clamp', True))
         self.snap_max = float(U.param(self, 'answer_snap_max', 0.8))
+        self.dedupe_radius = float(U.param(self, 'answer_dedupe', 0.4))
         course_pieces = (U.course_from_params(self) or {}).get('obstacles') or []
         self.snap_pieces = course_pieces if bool(U.param(self, 'answer_snap', True)) else []
         if self.snap_pieces:
@@ -276,7 +277,8 @@ class TargetTrackerNode(Node):
     def answer_entries(self):
         """The answer list in the judges' frame, plus the start-frame position for the map."""
         out = []
-        for e in self.tracker.answer(None, n=12):
+        # more candidates than lines: duplicates dropped below free a line for the next card
+        for e in self.tracker.answer(None, n=40 if self.dedupe_radius > 0 else 12):
             ox, oy = e['x'], e['y']
             ax, ay = self.arena.to_arena(ox, oy)
             if self.snap_pieces:
@@ -288,7 +290,15 @@ class TargetTrackerNode(Node):
             ox, oy = self.arena.to_odom(ax, ay)
             fx, fy = self.to_answer(ox, oy)
             r = SM.entry_record(dict(e, x=round(fx, 2), y=round(fy, 2)), (ox, oy))
+            r['_ax'], r['_ay'] = ax, ay
             out.append(r)
+        if self.dedupe_radius > 0:
+            # 10 Dec: one card seen from drifted positions became several lines (11 THREAT at 14:49)
+            out = AF.drop_duplicates(out, self.dedupe_radius)
+        out = out[:12]
+        for i, r in enumerate(out):
+            r['rank'] = i + 1
+            del r['_ax'], r['_ay']
         return out
 
     def write_answer(self):
