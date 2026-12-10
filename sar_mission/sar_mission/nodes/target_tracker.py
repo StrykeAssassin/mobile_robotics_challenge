@@ -281,16 +281,21 @@ class TargetTrackerNode(Node):
         for e in self.tracker.answer(None, n=40 if self.dedupe_radius > 0 else 12):
             ox, oy = e['x'], e['y']
             ax, ay = self.arena.to_arena(ox, oy)
+            facing = e.pop('facing', None)                  # the way the print faces, tracker frame
+            if facing is not None:
+                a = self.arena.yaw_to_arena(math.atan2(facing[1], facing[0]))
+                facing = (math.cos(a), math.sin(a))
             if self.snap_pieces:
-                # 10 Dec: the cards stand on the measured pieces; one near a piece goes onto its outline
-                (ax, ay), _ = AF.snap_to_piece(ax, ay, self.snap_pieces, self.snap_max)
+                # 10 Dec: the cards stand on the measured pieces; one near a piece goes onto the face
+                # it faces from (a piece can carry several cards)
+                (ax, ay), _ = AF.snap_to_piece(ax, ay, self.snap_pieces, self.snap_max, facing)
             if self.clamp_answers:
                 # 10 Dec: drift put cards outside the court; only positions on the court can score
                 ax, ay = AF.clamp_to_court(ax, ay, self.arena.size_x, self.arena.size_y)
             ox, oy = self.arena.to_odom(ax, ay)
             fx, fy = self.to_answer(ox, oy)
             r = SM.entry_record(dict(e, x=round(fx, 2), y=round(fy, 2)), (ox, oy))
-            r['_ax'], r['_ay'] = ax, ay
+            r['_ax'], r['_ay'], r['_facing'] = ax, ay, facing
             out.append(r)
         if self.dedupe_radius > 0:
             # 10 Dec: one card seen from drifted positions became several lines (11 THREAT at 14:49)
@@ -298,7 +303,7 @@ class TargetTrackerNode(Node):
         out = out[:12]
         for i, r in enumerate(out):
             r['rank'] = i + 1
-            del r['_ax'], r['_ay']
+            del r['_ax'], r['_ay'], r['_facing']
         return out
 
     def write_answer(self):

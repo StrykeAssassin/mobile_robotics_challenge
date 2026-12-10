@@ -53,3 +53,30 @@ def test_one_card_seen_twice_is_one_line_and_the_next_card_moves_up():
                e('THREAT', 2.0, 1.0)]
     assert drop_duplicates(entries, 0.4) == [entries[0], entries[1], entries[3]]
     assert drop_duplicates(entries, 0.0) == entries
+
+
+def test_cards_back_to_back_on_the_long_box_go_onto_their_own_faces():
+    # 10 Dec: a piece can carry cards on several faces. Drift put both estimates on the same side of the
+    # 0.23 m box; the way each card faces decides its face
+    c, s = math.cos(math.radians(26)), math.sin(math.radians(26))
+    n = (-s, c)                                   # the box's +y face points this way
+    near = (5.19 + 0.3 * n[0], 3.10 + 0.3 * n[1])
+    (x1, y1), _ = snap_to_piece(*near, [LONG_BOX, CONE], facing=n)
+    (x2, y2), _ = snap_to_piece(*near, [LONG_BOX, CONE], facing=(-n[0], -n[1]))
+    assert (x1, y1) == pytest.approx((5.19 + 0.115 * n[0], 3.10 + 0.115 * n[1]))
+    assert (x2, y2) == pytest.approx((5.19 - 0.115 * n[0], 3.10 - 0.115 * n[1]))
+
+
+def test_card_on_the_end_of_the_long_box():
+    c, s = math.cos(math.radians(26)), math.sin(math.radians(26))
+    (x, y), i = snap_to_piece(5.19 + 0.2 * c, 3.10 + 0.2 * s, [LONG_BOX], facing=(c, s))
+    assert i == 0 and (x, y) == pytest.approx((5.19 + 0.62 * c, 3.10 + 0.62 * s))
+
+
+def test_same_class_cards_facing_different_ways_are_both_kept():
+    def e(x, y, f):
+        return {'class': 'THREAT', '_ax': x, '_ay': y, '_facing': f}
+    back_to_back = [e(5.0, 5.0, (0.0, -1.0)), e(5.0, 5.23, (0.0, 1.0))]
+    assert drop_duplicates(back_to_back, 0.4) == back_to_back
+    seen_twice = [e(5.0, 5.0, (0.0, -1.0)), e(5.1, 5.0, (0.2, -0.98))]
+    assert drop_duplicates(seen_twice, 0.4) == seen_twice[:1]
