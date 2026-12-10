@@ -10,5 +10,8 @@
       sensors_pub_rate: 60.0   # PROFILE
     depth:
       depth_mode: 'ULTRA'   # PROFILE
+    pos_tracking:
+      area_memory: false    # 10 Dec: the camera "recognised" the wrong end of the symmetric court and jumped
+                            # (9 jumps in 5 min, up to 24 deg off the gyro); the localizer + court map do this job
     object_detection:
       od_enabled: false

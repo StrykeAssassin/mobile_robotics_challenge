@@ -10,5 +10,8 @@
       pub_downscale_factor: 2.0
     # 4 Dec: the wrapper's common.yaml turns on the ZED's own object detection (people). Nothing of ours
     # reads /zed/zed_node/obj_det, and it costs GPU/CPU the depth scan needs (2 Dec: 4.6 scans/s, not 10).
+    pos_tracking:
+      area_memory: false    # 10 Dec: the camera "recognised" the wrong end of the symmetric court and jumped
+                            # (9 jumps in 5 min, up to 24 deg off the gyro); the localizer + court map do this job
     object_detection:
       od_enabled: false
