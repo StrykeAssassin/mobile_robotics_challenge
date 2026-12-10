@@ -153,14 +153,93 @@ def settings_of(run_dir):
     return out
 
 
+def run_log_text(run_dir):
+    """start_run.sh's log of this run (it names the run folder), or ''."""
+    logs = sorted(glob.glob(os.path.join(RUN_LOGS, 'run_*.log')), key=os.path.getmtime)
+    name = os.path.basename(run_dir.rstrip('/'))
+    for path in reversed(logs):              # newest first: normally the newest log is this run's
+        txt = open(path, errors='replace').read()
+        if name in txt:
+            return txt
+    return ''
+
+
+def from_log(txt):
+    """10 Dec: what the new localizer hold and exit check did, from the run log."""
+    out = {}
+    if not txt:
+        return out
+    jumps = re.findall(r'ZED tracking jumped \(([^)]*)\)', txt)
+    out['tracking_jump_msgs'] = len(jumps)
+    out['held_motors_stopped'] = sum('motors on stop' in j for j in jumps)
+    gates = re.findall(r'\[\s*([\d.]+)s\] (?:chose|changed) exit gate: (\w+) \(([^)\n]*)', txt)
+    if gates:
+        out['exit_gate'] = '%s at %ss (%s)' % (gates[-1][1], gates[-1][0], gates[-1][2][:40])
+    done = re.findall(r'\[\s*([\d.]+)s\] EXITED through the (\w+) gate', txt)
+    if done:
+        out['exit_result'] = 'whole car in the %s zone at %ss' % (done[-1][1], done[-1][0])
+    elif gates:
+        out['exit_result'] = 'NOT finished (no "EXITED": the car never counted itself fully inside the zone)'
+    return out
+
+
+def answer_review(run_dir):
+    """10 Dec: the answer file next to the cards' raw positions: what clamping onto the court, snapping
+    onto the pieces and merging duplicates did (sar_run/ saved into the run folder by start_run.sh)."""
+    out = {}
+    d = os.path.join(run_dir, 'sar_run')
+    try:
+        mt = json.load(open(os.path.join(d, 'map_targets.json')))
+        raw = dict((int(r['id']), (float(r['arena_x_m']), float(r['arena_y_m'])))
+                   for r in csv.DictReader(open(os.path.join(d, 'tracks.csv'))))
+    except (OSError, ValueError, KeyError):
+        return out
+    # a run that doesn't write answers (parked tests) leaves the last mission's: not this run's
+    m = re.search(r'_(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})$', os.path.basename(run_dir.rstrip('/')))
+    w = re.match(r'\d{4}-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})', str(mt.get('written_at', '')))
+    if m and w and tuple(map(int, w.groups())) < tuple(map(int, m.groups())):
+        out['answer_lines'] = 'none written this run (the answer file is from an earlier run)'
+        return out
+    ents = mt.get('targets') or []
+    out['answer_lines'] = len(ents)
+    cl = {}
+    for e in ents:
+        cl[e['class']] = cl.get(e['class'], 0) + 1
+    out['answer_classes'] = ' '.join('%s:%d' % kv for kv in sorted(cl.items()))
+    # the judges' frame: origin at the red zone's corner, x along the short walls (cm in the file, m here)
+    W, H, red = 9.72, 6.38, 'NW'
+    try:
+        import yaml
+        c = yaml.safe_load(open(os.path.join(run_dir, 'settings', 'course_squash.yaml')))
+        W, H = [float(v) for v in c.get('arena_size', (W, H))]
+        red = next((k for k, v in (c.get('corner_colours') or {}).items() if v == 'red'), red)
+    except (OSError, ImportError, ValueError, TypeError, AttributeError):
+        pass
+    if mt.get('answer_frame') != 'red_corner':
+        return out
+
+    def judges(ax, ay):
+        jx = H - ay if red.upper().startswith('N') else ay
+        jy = W - ax if red.upper().endswith('E') else ax
+        return jx, jy
+    out['answer_outside_court'] = sum(1 for e in ents if not (0 <= e['x'] <= H and 0 <= e['y'] <= W))
+    shifts = []
+    for e in ents:
+        if int(e.get('id', -1)) in raw:
+            rx, ry = judges(*raw[int(e['id'])])
+            shifts.append(((rx - e['x']) ** 2 + (ry - e['y']) ** 2) ** 0.5)
+    moved = [v for v in shifts if v > 0.05]
+    out['answer_moved'] = ('%d of %d lines moved onto a piece / the court (mean %.2f m, max %.2f m)'
+                           % (len(moved), len(shifts), sum(moved) / len(moved), max(moved))) if moved else \
+        '0 of %d lines moved' % len(shifts)
+    return out
+
+
 def zed_from_log(run_dir):
     """The ZED wrapper prints what it applied; car.launch logs go to ~/.ros/log and start_run's tee log."""
     out = {}
-    logs = sorted(glob.glob(os.path.join(RUN_LOGS, 'run_*.log')), key=os.path.getmtime)
-    name = os.path.basename(run_dir.rstrip('/'))
-    for path in reversed(logs[-5:]):
-        txt = open(path, errors='replace').read()
-        if name not in txt:
+    for txt in [run_log_text(run_dir)]:
+        if not txt:
             continue
         for key, col in (('Camera resolution', 'zed_resolution'), ('Camera framerate', 'zed_fps'),
                          ('Depth mode', 'zed_depth_mode'), ('Publishing downscale factor', 'zed_downscale')):
@@ -203,6 +282,11 @@ def main():
         row['gpu_headroom_%'] = js['headroom']['gpu_%_left_at_p95']
     row.update(bag_stats(os.path.join(BAGS, name)))
     row.update(zed_from_log(run_dir))
+    try:                                      # 10 Dec additions: a bug here must not cost the report
+        row.update(from_log(run_log_text(run_dir)))
+        row.update(answer_review(run_dir))
+    except Exception as e:
+        row['report_extra_error'] = str(e)[:80]
     row.update(settings_of(run_dir))
     row['frames'] = len(glob.glob(os.path.join(run_dir, 'frames', '*_rgb.jpg')))
     print('== run %s' % name)
