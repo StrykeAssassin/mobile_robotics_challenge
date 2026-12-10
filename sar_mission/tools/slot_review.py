@@ -80,6 +80,7 @@ def main(run, placements):
     # what-if: the same answer lines from the raw track positions, with other answer settings
     ids = [int(e['id']) for e in ents if int(e.get('id', -1)) in raw]
     if not ids:
+        redo_files(d, cards)
         return
     print('\n   what the answer settings would have given (same lines, raw track positions):')
     variants = [('no fixes (raw)', None, False), ('clamp only', None, True), ('clamp + snap 0.5 m', 0.5, True),
@@ -96,6 +97,29 @@ def main(run, placements):
         n2, med2, extra2, missed2 = score(lines, cards)[:4]
         print('   %-30s %d of %d answered, median %4.0f cm off' % (name, n2, len(cards), med2))
     print('   (snap without the card\'s facing here: the car also uses which way each card faces)')
+    redo_files(d, cards)
+
+
+def redo_files(d, cards):
+    """The files tools/answer_redo.py made (sar_run/redo/answer_*.csv), scored the same way."""
+    rd = os.path.join(d, 'redo')
+    if not os.path.isdir(rd):
+        print('\n   (no redo/ folder: run tools/answer_redo.py <run folder> <bag folder> first to compare its files)')
+        return
+    print('\n   files from answer_redo.py:')
+    for name in sorted(os.listdir(rd)):
+        if not (name.startswith('answer_') and name.endswith('.csv')):
+            continue
+        lines = []
+        for line in open(os.path.join(rd, name)):
+            parts = [x.strip() for x in line.split(',')]
+            if len(parts) == 3:
+                try:
+                    lines.append((parts[0].upper(), float(parts[1]), float(parts[2])))
+                except ValueError:
+                    pass
+        n2, med2, extra2 = score(lines, cards)[:3]
+        print('   %-24s %d of %d answered, median %4.0f cm off, %d extra lines' % (name, n2, len(cards), med2, extra2))
 
 
 if __name__ == '__main__':

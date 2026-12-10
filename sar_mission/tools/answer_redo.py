@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""After a run: rebuild the answer file from what the car recorded, with hindsight. Laptop or car, no ROS.
+
+    python3 tools/answer_redo.py <run folder> [<bag folder>]
+
+<run folder>: ~/run_logs/mission_<MMDD_HHMMSS>  (sar_run/ and settings/ inside)
+<bag folder>: ~/bags/mission_<MMDD_HHMMSS>      (optional: without it only the "snap" files are made)
+
+Never touches the car's own sar_run/answer.csv. Writes new files to <run folder>/sar_run/redo/:
+
+  answer_car.csv       a copy of the car's file, for reference
+  answer_snapNN.csv    the car's answer lines, positions from tracks.csv snapped onto the pieces up to
+                       NN cm (50 / 80 / 120). 80 is what the car does, minus the card's facing.
+  answer_rays.csv      every card read followed along the camera's line of sight to the first box or
+                       cone it hits: the card goes on that face. Reads of one face are voted into one
+                       line. Lines the rays could not place are filled in from the car's file.
+
+The 11 Dec court slot (cards at known places, tools/slot_review.py) decides which file to hand in.
+Takes a few seconds.
+"""
+import csv
+import json
+import math
+import os
+import shutil
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, '..'))
+from bagread import Bag  # noqa: E402
+from sar_mission.core.answer_fix import clamp_to_court, snap_to_piece  # noqa: E402
+from sar_mission.core.course import corner_for, load_course  # noqa: E402
+from sar_mission.core.geometry import ArenaFrame  # noqa: E402
+
+CLASSES = ('SAFE', 'INJURED', 'HOSTAGE', 'THREAT')
+FX, CX = 265.0, 320.0        # detector frames 640 x 360 (checked on 10 Dec: bearings agree with tracks to ~1 deg)
+CARD_FH = 140.0              # bbox height (px) x range (m), median of 10 Dec reads (spread about x2)
+MAX_RANGE = 4.5
+MIN_P = 0.6                  # a read counts if its best class has at least this probability
+MERGE_SAME = 0.6             # rays line and car line of the same class this close = the same card
+
+
+# ---- inputs ------------------------------------------------------------------------------------
+def settings(run):
+    p = os.path.join(run, 'settings', 'launch_args.txt')
+    out = {}
+    if os.path.exists(p):
+        for line in open(p):
+            if ': ' in line:
+                k, v = line.split(': ', 1)
+                out[k.strip()] = v.strip()
+    return out
+
+
+def course_file(run):
+    p = os.path.join(run, 'settings', 'course_squash.yaml')       # the copy saved with the run
+    return p if os.path.exists(p) else os.path.join(HERE, '..', 'config', 'course_squash.yaml')
+
+
+def read_answer(path):
+    rows = []
+    for line in open(path):
+        parts = [s.strip() for s in line.split(',')]
+        if len(parts) == 3 and parts[0].upper() in CLASSES:
+            rows.append((parts[0].upper(), float(parts[1]), float(parts[2])))
+    return rows
+
+
+def write_answer(path, rows):
+    with open(path + '.tmp', 'w') as f:
+        for cls, x, y in rows[:12]:
+            f.write('%s, %d, %d\n' % (cls, int(round(x)), int(round(y))))
+    os.replace(path + '.tmp', path)
+
+
+def judges(ax, ay, size):
+    """arena (m) -> judges' frame (cm): origin at the red corner, x along the short walls."""
+    return (size[1] - ay) * 100.0, ax * 100.0
+
+
+def arena_xy(jx, jy, size):
+    return jy / 100.0, size[1] - jx / 100.0
+
+
+# ---- the snap files ------------------------------------------------------------------------------
+def snap_files(run, out, course, size):
+    d = os.path.join(run, 'sar_run')
+    mt = json.load(open(os.path.join(d, 'map_targets.json')))
+    tracks = dict((int(r['id']), r) for r in csv.DictReader(open(os.path.join(d, 'tracks.csv'))))
+    made = []
+    for cm in (50, 80, 120):
+        rows = []
+        for e in mt.get('targets') or []:
+            r = tracks.get(int(e.get('id', -1)))
+            if r is None:                                  # no track: keep the car's line as it is
+                rows.append((e['class'].upper(), e['x'] * 100.0, e['y'] * 100.0))
+                continue
+            ax, ay = float(r['arena_x_m']), float(r['arena_y_m'])
+            (ax, ay), _ = snap_to_piece(ax, ay, course['obstacles'], cm / 100.0)
+            ax, ay = clamp_to_court(ax, ay, size[0], size[1])
+            rows.append((e['class'].upper(),) + judges(ax, ay, size))
+        p = os.path.join(out, 'answer_snap%d.csv' % cm)
+        write_answer(p, rows)
+        made.append(p)
+    return made
+
+
+# ---- the rays file -------------------------------------------------------------------------------
+def piece_faces(piece):
+    """Outline segments of a piece (arena frame): a box's 4 sides; a cone as 8 sides of its circle."""
+    px, py = float(piece['x']), float(piece['y'])
+    if piece.get('type') == 'cone':
+        r = 0.5 * float(piece['sx'])
+        pts = [(px + r * math.cos(k * math.pi / 4 + math.pi / 8), py + r * math.sin(k * math.pi / 4 + math.pi / 8))
+               for k in range(8)]
+    else:
+        c, s = math.cos(piece.get('yaw', 0.0)), math.sin(piece.get('yaw', 0.0))
+        hx, hy = 0.5 * float(piece['sx']), 0.5 * float(piece['sy'])
+        pts = [(px + c * lx - s * ly, py + s * lx + c * ly) for lx, ly in ((hx, -hy), (hx, hy), (-hx, hy), (-hx, -hy))]
+    return [(pts[k], pts[(k + 1) % len(pts)]) for k in range(len(pts))]
+
+
+def ray_hit(ox, oy, yaw, segs):
+    """First segment hit by the ray from (ox, oy) along yaw: (distance, segment key, point) or None."""
+    dx, dy = math.cos(yaw), math.sin(yaw)
+    best = None
+    for key, (a, b) in segs:
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        den = dx * ey - dy * ex
+        if abs(den) < 1e-9:
+            continue
+        t = ((a[0] - ox) * ey - (a[1] - oy) * ex) / den
+        u = ((a[0] - ox) * dy - (a[1] - oy) * dx) / den
+        if t > 0.05 and -1e-6 <= u <= 1 + 1e-6 and (best is None or t < best[0]):
+            best = (t, key, (ox + t * dx, oy + t * dy))
+    return best
+
+
+def card_reads(bag):
+    """(stamp, bbox, probs) of every classified card read in the run."""
+    out = []
+    for _, m in bag.read('/sar/detections'):
+        try:
+            d = json.loads(m.data)
+        except ValueError:
+            continue
+        if not str(d.get('frame', '')).startswith('zed'):
+            continue
+        for it in d.get('items', []):
+            if it.get('kind') == 'board' and it.get('probs') and it.get('bbox'):
+                pr = dict((k.upper(), float(v)) for k, v in it['probs'].items())
+                out.append((float(d['stamp']), it['bbox'], pr))
+    return out
+
+
+def rays_lines(bag, arena, course, size, log):
+    od = np.array([(m.stamp, m.x, m.y, m.yaw) for _, m in bag.read('/sar/odom')])
+    if not len(od):
+        log('   no /sar/odom in the bag: no rays file')
+        return None
+    segs = []
+    for i, p in enumerate(course['obstacles']):
+        for j, sg in enumerate(piece_faces(p)):
+            segs.append(((i, j), sg))
+    W, H = size
+    walls = [((0, 0), (W, 0)), ((W, 0), (W, H)), ((W, H), (0, H)), ((0, H), (0, 0))]
+    segs += [(('wall', k), sg) for k, sg in enumerate(walls)]
+    faces = {}
+    n = dict(reads=0, weak=0, wall=0, none=0, range=0, used=0)
+    for stamp, bb, probs in card_reads(bag):
+        n['reads'] += 1
+        cls = max(CLASSES, key=lambda c: probs.get(c, 0.0))
+        if probs.get(cls, 0.0) < MIN_P:
+            n['weak'] += 1
+            continue
+        i = int(np.clip(np.searchsorted(od[:, 0], stamp), 1, len(od) - 1))
+        p0, p1 = od[i - 1], od[i]
+        f = 0.0 if p1[0] == p0[0] else min(max((stamp - p0[0]) / (p1[0] - p0[0]), 0.0), 1.0)
+        x, y = p0[1] + f * (p1[1] - p0[1]), p0[2] + f * (p1[2] - p0[2])
+        yaw = p0[3] + f * math.atan2(math.sin(p1[3] - p0[3]), math.cos(p1[3] - p0[3]))
+        u = 0.5 * (bb[0] + bb[2])
+        ax, ay = arena.to_arena(x, y)
+        ayaw = arena.yaw_to_arena(yaw + math.atan2(CX - u, FX))
+        hit = ray_hit(ax, ay, ayaw, segs)
+        if hit is None or hit[0] > MAX_RANGE:
+            n['none'] += 1
+            continue
+        if hit[1][0] == 'wall':
+            n['wall'] += 1
+            continue
+        est = CARD_FH / max(bb[3] - bb[1], 1.0)
+        if not 0.45 * est <= hit[0] <= 2.2 * est:          # the box size says it is much nearer / further
+            n['range'] += 1
+            continue
+        n['used'] += 1
+        key = hit[1]
+        pc = course['obstacles'][key[0]]
+        if pc.get('type') == 'cone':          # a cone's 8 sides -> its 4 sides N / E / S / W
+            out_a = math.atan2(hit[2][1] - float(pc['y']), hit[2][0] - float(pc['x']))
+            key = (key[0], int(round(out_a / (math.pi / 2))) % 4)
+        fc = faces.setdefault(key, {'votes': dict((c, 0.0) for c in CLASSES), 'pts': []})
+        for c in CLASSES:
+            fc['votes'][c] += probs.get(c, 0.0)
+        fc['pts'].append(hit[2])
+    log('   rays: %(reads)d card reads, %(used)d placed on a piece face; skipped: %(weak)d unsure, '
+        '%(wall)d hit a wall first, %(none)d hit nothing, %(range)d range disagrees with the box size' % n)
+    lines = []
+    for (pi, fj), fc in faces.items():
+        cls = max(CLASSES, key=lambda c: fc['votes'][c])
+        mx = float(np.mean([q[0] for q in fc['pts']]))
+        my = float(np.mean([q[1] for q in fc['pts']]))
+        (mx, my), _ = snap_to_piece(mx, my, [course['obstacles'][pi]], 1.0)   # back onto the outline
+        lines.append({'cls': cls, 'w': fc['votes'][cls], 'n': len(fc['pts']), 'piece': pi + 1,
+                      'xy': judges(mx, my, size)})
+    # one card read across a corner of a piece: the same class on the same piece, this close = one line
+    lines.sort(key=lambda l: -l['w'])
+    kept = []
+    for l in lines:
+        twin = next((k for k in kept if k['cls'] == l['cls'] and k['piece'] == l['piece'] and
+                     math.hypot(k['xy'][0] - l['xy'][0], k['xy'][1] - l['xy'][1]) < 40.0), None)
+        if twin is None:
+            kept.append(l)
+        else:
+            twin['w'] += l['w']
+            twin['n'] += l['n']
+    kept.sort(key=lambda l: -l['w'])
+    return kept
+
+
+def main(run, bag_dir=None):
+    run = os.path.expanduser(run.rstrip('/'))
+    sr = os.path.join(run, 'sar_run')
+    out = os.path.join(sr, 'redo')
+    os.makedirs(out, exist_ok=True)
+    report = []
+
+    def log(s):
+        print(s)
+        report.append(s)
+
+    course = load_course(course_file(run))
+    size = tuple(course['arena_size'])
+    car_path = os.path.join(sr, 'answer.csv')
+    car = read_answer(car_path) if os.path.exists(car_path) else []
+    if os.path.exists(car_path):
+        shutil.copyfile(car_path, os.path.join(out, 'answer_car.csv'))
+    log('== %s: the car answered %d lines' % (os.path.basename(run), len(car)))
+    made = snap_files(run, out, course, size)
+    log('   made %s' % ', '.join(os.path.basename(p) for p in made))
+
+    if bag_dir:
+        corner = corner_for(settings(run).get('start_corner', 'SW'), course)
+        arena = ArenaFrame(course['starts'][corner], course['arena_size'], zone=course['zone_size'])
+        lines = rays_lines(Bag(os.path.expanduser(bag_dir)), arena, course, size, log)
+        if lines is not None:
+            rows, used_car = [], set()
+            for l in lines:
+                rows.append((l['cls'],) + l['xy'])
+                for k, c in enumerate(car):     # the car's line for the same card is replaced
+                    if k not in used_car and c[0] == l['cls'] and \
+                            math.hypot(c[1] - l['xy'][0], c[2] - l['xy'][1]) < MERGE_SAME * 100.0:
+                        used_car.add(k)
+                        break
+            n_rays = len(rows)
+            target = max(len(car), n_rays)
+            for k, c in enumerate(car):
+                if len(rows) >= min(target, 12):
+                    break
+                if k not in used_car:
+                    rows.append(c)
+            p = os.path.join(out, 'answer_rays.csv')
+            write_answer(p, rows)
+            log('   made answer_rays.csv: %d lines from the rays, %d filled in from the car\'s file'
+                % (min(n_rays, 12), max(0, min(len(rows), 12) - n_rays)))
+            log('\n   rays lines (votes, reads, piece):')
+            for l in lines[:12]:
+                log('     %-8s %4.0f, %4.0f   %.1f  %d  #%d' % (l['cls'], l['xy'][0], l['xy'][1], l['w'], l['n'],
+                                                               l['piece']))
+    log('\n   files in %s (the car\'s answer.csv is unchanged)' % out)
+    with open(os.path.join(out, 'redo_report.txt'), 'w') as f:
+        f.write('\n'.join(report) + '\n')
+
+
+if __name__ == '__main__':
+    if len(sys.argv) not in (2, 3):
+        print(__doc__)
+        sys.exit(1)
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else None)
