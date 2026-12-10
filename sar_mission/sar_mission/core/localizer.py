@@ -61,6 +61,15 @@ class LocalizerParams(object):
         self.min_explained = 0.35        # ...or when fewer than this fraction of beams match the map
         self.jump_threshold = 0.3        # raw odom jump (tracking lost / ZED relocalized) -> re-spread
         self.jump_speed = 1.0            # m/s allowed between odom messages (a late one is not a jump)
+        # 11 Dec: the car can't be outside the court. On 10 Dec (15:30) the estimate sat up to 1.4 m past
+        # the south wall for minutes (while "holding", the ZED drift carried the held correction through
+        # the wall) and the car reversed into the real wall for a minute. keep_inside: the published pose
+        # is kept inside_margin m inside the walls (only what is published: the correction itself is not
+        # changed, so a heading error isn't "fixed" by a wrong sideways shift). inside_particles: the
+        # particles too.
+        self.keep_inside = False
+        self.inside_particles = False
+        self.inside_margin = 0.05
         for k, v in kw.items():
             if not hasattr(self, k):
                 raise AttributeError('unknown localizer param %s' % k)
@@ -103,7 +112,7 @@ class MapLocalizer(object):
 
     def raw_to_arena(self, raw):
         """Arena pose of a raw odom pose using the current correction."""
-        c = compose(self.C, raw)
+        c = self.corrected(raw)
         ax, ay = self.arena.to_arena(c.x, c.y)
         return Pose2D(ax, ay, self.arena.yaw_to_arena(c.yaw))
 
@@ -139,6 +148,10 @@ class MapLocalizer(object):
         self.P[:, 0] += c * lx - s * ly
         self.P[:, 1] += s * lx + c * ly
         self.P[:, 2] = (self.P[:, 2] + dyaw + np.pi) % (2 * np.pi) - np.pi
+        if p.inside_particles:
+            m = p.inside_margin
+            np.clip(self.P[:, 0], m, self.arena.size_x - m, out=self.P[:, 0])
+            np.clip(self.P[:, 1], m, self.arena.size_y - m, out=self.P[:, 1])
 
     def needs_update(self, raw):
         if self.last_update_raw is None:
@@ -195,6 +208,8 @@ class MapLocalizer(object):
                        'x': round(est.x, 2), 'y': round(est.y, 2), 'yaw_deg': round(math.degrees(est.yaw), 1),
                        'corr_x': round(self.C.x, 3), 'corr_y': round(self.C.y, 3),
                        'corr_yaw_deg': round(math.degrees(self.C.yaw), 2)}
+        if self.p.keep_inside:
+            self.status['pulled_inside'] = getattr(self, 'n_pulled', 0)
         return good
 
     def correct_zones(self, raw, obs, outlines, sigma=0.08, gate=0.6, min_points=15, min_on=0.5,
@@ -280,8 +295,21 @@ class MapLocalizer(object):
         self.C = Pose2D(self.C.x + dx, self.C.y + dy, new_yaw)
 
     def corrected(self, raw):
-        """Corrected pose in the odom (start) frame: what every other node should use."""
-        return compose(self.C, raw)
+        """Corrected pose in the odom (start) frame: what every other node should use.
+        keep_inside: a pose outside the court is published just inside it: the car is where the walls
+        stopped it, not past them (the correction itself is left alone)."""
+        pose = compose(self.C, raw)
+        if not self.p.keep_inside:
+            return pose
+        ax, ay = self.arena.to_arena(pose.x, pose.y)
+        m = self.p.inside_margin
+        cx = min(max(ax, m), self.arena.size_x - m)
+        cy = min(max(ay, m), self.arena.size_y - m)
+        if cx == ax and cy == ay:
+            return pose
+        ox, oy = self.arena.to_odom(cx, cy)
+        self.n_pulled = getattr(self, 'n_pulled', 0) + 1
+        return Pose2D(ox, oy, pose.yaw)
 
     def set_pose(self, raw, arena_pose, xy_std=0.05, yaw_std=math.radians(2.0)):
         """The car is at arena_pose (e.g. from fit_start_pose while it stands still): particles there,

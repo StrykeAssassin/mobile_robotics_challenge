@@ -176,6 +176,14 @@ localizer:
     max_turn_deg: 3.0           # deg of correction per update (was 0.8)
     min_explained: 0.2          # hold the correction if less of the scan matches the map (was 0.35)
     max_range: 6.0              # m of each beam used (was 4.5; depth_scan's range_max is 6)
+    # 11 Dec: the car can't be outside the court. 10 Dec 15:30: the estimate sat up to 1.4 m past the south wall
+    # for minutes and the car reversed into the real wall for a minute. Particles (and the published pose) are
+    # kept no more than 0.15 m past the walls. Replay of the 4 mission runs x 4 seeds: 15:30 beams on the map
+    # 0.37 -> 0.46 (every seed), outside 41% -> 2-8% (all within 0.15 m); 12:55, 14:49, 15:45 identical.
+    # (margin +0.05: 15:45 lost its way in 2 of 4 seeds; publishing-only: 15:30 fit worse.) false = off.
+    keep_inside: true
+    inside_particles: true
+    inside_margin: -0.15
 
 map_diff:
   ros__parameters:

@@ -83,7 +83,8 @@ class Localizer(Node):
         self.raw_hist = deque(maxlen=60)          # (stamp, raw pose): ~4 s of ZED odometry
         self.zone_logged = {}
         names = ['n_particles', 'init_xy_std', 'sigma_hit', 'z_hit', 'max_range', 'beam_step', 'temperature',
-                 'max_step', 'max_spread', 'min_explained', 'jump_threshold', 'jump_speed', 'update_dist']
+                 'max_step', 'max_spread', 'min_explained', 'jump_threshold', 'jump_speed', 'update_dist',
+                 'keep_inside', 'inside_particles', 'inside_margin']
         d = LocalizerParams()
         kw = dict((n, type(getattr(d, n))(U.param(self, n, getattr(d, n)))) for n in names)
         # angles in degrees in car.yaml
