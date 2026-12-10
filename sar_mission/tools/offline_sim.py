@@ -132,7 +132,21 @@ def car_config(path):
     sec = lambda n: dict((y.get(n) or {}).get('ros__parameters') or {})
     drv = sec('/**')
     drv.update(sec('local_driver'))
-    return {'driver': drv, 'planner': sec('path_planner'), 'mission': sec('mission_manager')}
+    return {'driver': drv, 'planner': sec('path_planner'), 'mission': sec('mission_manager'),
+            'localizer': sec('localizer')}
+
+
+def car_localizer_params(path):
+    """LocalizerParams as the car's localizer node builds them from car.yaml (angles in degrees there)."""
+    lp = LocalizerParams()
+    if not path:
+        return lp
+    for k, v in car_config(path)['localizer'].items():
+        if k.endswith('_deg') and hasattr(lp, k[:-4]):
+            setattr(lp, k[:-4], math.radians(float(v)))
+        elif hasattr(lp, k) and not isinstance(getattr(lp, k), str):
+            setattr(lp, k, type(getattr(lp, k))(v))
+    return lp
 
 def zone_fully_inside(lay, pose):
     """Colour of the corner zone the whole car footprint is inside, or None."""
@@ -216,7 +230,8 @@ def run(seed, args, verbose=False):
             lanes = routes.lanes
             ring_builder = routes.ring
         if not args.no_localizer:
-            loc = MapLocalizer(prior, arena, LocalizerParams(), rng=np.random.RandomState(seed))
+            # 11 Dec: the car's own localizer settings (was LocalizerParams() defaults)
+            loc = MapLocalizer(prior, arena, car_localizer_params(args.car_config), rng=np.random.RandomState(seed))
     elif small:
         if args.walls_loc and not args.no_localizer:
             # no obstacle map: correct drift against the court's four walls only
@@ -303,7 +318,9 @@ def run(seed, args, verbose=False):
     stars = StarColours(min_votes=6)    # YOLO 'star' boxes: backup when no SAFE card is confirmed
     mats = {}
 
-    true = Pose2D(start.x, start.y, start.yaw)
+    # --start-error: the car really stands this far ahead of where the stack believes (the start mark)
+    true = Pose2D(start.x + args.start_error * math.cos(start.yaw), start.y + args.start_error * math.sin(start.yaw),
+                  start.yaw)
     odom = Pose2D(0.0, 0.0, 0.0)
     scale_err = 1.0 + rng.normal(0, 0.01 * args.drift)
     yaw_drift = rng.normal(0, math.radians(0.5) * args.drift) / 60.0   # rad per second
@@ -751,6 +768,8 @@ def main():
     ap.add_argument('--wonky', action='store_true', help='badly behaved car: see tools/sim_car.py')
     ap.add_argument('--known-map', action='store_true', help='use the saved course map (KNOWN_MAP.md)')
     ap.add_argument('--shift', type=float, default=0.0, help='rebuilt course: obstacles moved up to this (m)')
+    ap.add_argument('--start-error', type=float, default=0.0,
+                    help='the car really starts this far ahead of the start mark (m)')
     ap.add_argument('--drift', type=float, default=1.0, help='odometry drift multiplier')
     ap.add_argument('--no-localizer', action='store_true')
     ap.add_argument('--no-mapdiff', action='store_true')
