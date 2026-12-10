@@ -94,6 +94,18 @@ def test_enforce_count_merges_same_class_duplicates_only():
     tr.enforce_count(4)
     assert len(tr.tracks) == 4                    # fits: nothing merged
     tr.enforce_count(3)
+    # 10 Dec: the two SAFEs face 90 deg apart: two cards on two faces of one piece, never merged
+    assert len(tr.tracks) == 4
+
+
+def test_enforce_count_merges_one_card_counted_twice():
+    tr = TargetTracker()
+    for i in range(3):
+        tr.add(i, (5.0, 5.0), (3.5, 5.0), probs_from_label('SAFE', 0.8), normal=(-1, 0))
+        tr.add(i, (5.0, 5.45), (3.5, 5.45), probs_from_label('SAFE', 0.8), normal=(-1, 0))   # same facing
+        tr.add(i, (8.0, 5.0), (6.5, 5.0), probs_from_label('THREAT', 0.8), normal=(-1, 0))
+        tr.add(i, (8.0, 5.45), (6.5, 5.45), probs_from_label('HOSTAGE', 0.8), normal=(-1, 0))
+    tr.enforce_count(3)
     classes = sorted(t.best()[0] for t in tr.tracks)
     assert classes == ['HOSTAGE', 'SAFE', 'THREAT']   # the two SAFEs merged, THREAT/HOSTAGE kept apart
 
@@ -154,3 +166,23 @@ def test_missing_cards_mean_another_lap():
     m.state, m.route, m.idx = MOPUP, [], 0
     m.update(850.0, pose, targets=rows(9), exit_info=EXIT_KNOWN)
     assert m.state == EXIT
+
+
+def test_two_cards_back_to_back_on_a_thin_box_stay_two_cards():
+    # 10 Dec: box #6 is 0.23 m thick; a THREAT on one long face, an INJURED on the other, read from
+    # each side in turn: two cards, each keeps its own class
+    tr = TargetTracker()
+    for i in range(4):
+        tr.add(2 * i, (5.0, 5.0), (5.0, 3.5), probs_from_label('THREAT', 0.8), normal=(0, -1))
+        tr.add(2 * i + 1, (5.0, 5.23), (5.0, 6.7), probs_from_label('INJURED', 0.8), normal=(0, 1))
+    tr.merge_close()
+    assert sorted(t.best()[0] for t in tr.tracks) == ['INJURED', 'THREAT']
+    assert len(tr.answer()) == 2
+
+
+def test_two_cards_on_adjacent_faces_of_a_cone_are_both_answered():
+    tr = TargetTracker()
+    for i in range(4):
+        tr.add(i, (5.0, 5.0), (3.5, 5.0), probs_from_label('THREAT', 0.8), normal=(-1, 0))
+        tr.add(i, (5.2, 5.25), (5.2, 6.75), probs_from_label('THREAT', 0.8), normal=(0, 1))
+    assert len(tr.answer()) == 2

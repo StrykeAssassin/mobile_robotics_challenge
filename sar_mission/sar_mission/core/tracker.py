@@ -40,6 +40,7 @@ class Track(object):
         self.axis_sum = np.zeros(2)
         self.side_vec = np.zeros(2)   # evidence for where the print faces (sum of sight directions)
         self.seen_vec = np.zeros(2)   # where we've mostly looked from
+        self.front_vec = np.zeros(2)  # sum of sight directions of the views where the print was read
         self.logp = np.zeros(len(ALL_CLASSES))
         self.psum = np.zeros(len(ALL_CLASSES))   # sum of per-reading probabilities (read quality)
         self.n_class_obs = 0
@@ -66,6 +67,11 @@ class Track(object):
             return None
         a = 0.5 * math.atan2(self.axis_sum[1], self.axis_sum[0])
         return np.array([math.cos(a), math.sin(a)])
+
+    def read_from(self):
+        """Unit vector: the side the print was read from (target -> robot), or None if never read."""
+        n = float(np.hypot(*self.front_vec))
+        return self.front_vec / n if n > 1e-6 else None
 
     @property
     def normal(self):
@@ -134,12 +140,27 @@ class TargetTracker(object):
         self._next = 1
 
     # ------------------------------------------------------------------------------------
-    def _associate(self, xy, normal, sigma=0.0):
+    @staticmethod
+    def back_to_back(u, v):
+        """Two read-from directions (unit vectors or None) on opposite sides of a board: different
+        cards. 10 Dec: cards are fixed to the pieces, so a card's back is never seen; two read from
+        opposite sides 0.12-0.23 m apart are two cards on the two faces of a thin box."""
+        return u is not None and v is not None and float(np.dot(u, v)) < -0.3
+
+    def different_faces(self, a, b):
+        """Tracks a and b face clearly different ways (two faces of one piece): never one card."""
+        if a.axis is not None and b.axis is not None and abs(float(np.dot(a.axis, b.axis))) < self.max_normal_cos:
+            return True
+        return self.back_to_back(a.read_from(), b.read_from())
+
+    def _associate(self, xy, normal, sigma=0.0, read_sight=None):
         best, best_d = None, None
         gate = min(max(self.merge_radius, 2.0 * sigma), 0.8)
         for t in self.tracks:
             d = float(np.hypot(*(t.xy - xy)))
             if d > gate:
+                continue
+            if self.back_to_back(read_sight, t.read_from()):
                 continue
             ax = t.axis
             if normal is not None and ax is not None:
@@ -169,7 +190,8 @@ class TargetTracker(object):
             n = np.hypot(*normal)
             normal = normal / n if n > 1e-6 else None
         sight = (rxy - xy) / max(dist, 1e-6)
-        t = self._associate(xy, normal, sigma)
+        read = probs is not None and not is_back
+        t = self._associate(xy, normal, sigma, read_sight=sight if read else None)
         if t is None:
             t = Track(self._next, xy, 0.0, None, now)
             t.sum_wxy[:] = 0.0
@@ -194,6 +216,8 @@ class TargetTracker(object):
         t.sight_dirs.append(sight)
         if star and not is_back:
             t.star_votes[star] = t.star_votes.get(star, 0) + 1
+        if read:
+            t.front_vec += sight
         if probs is not None and not is_back:
             v = np.array([max(probs.get(c, 0.0), EPS) for c in ALL_CLASSES])
             v /= v.sum()
@@ -219,6 +243,8 @@ class TargetTracker(object):
                     if a.axis is not None and b.axis is not None and \
                             abs(float(np.dot(a.axis, b.axis))) < self.max_normal_cos:
                         continue
+                    if self.back_to_back(a.read_from(), b.read_from()):
+                        continue
                     keep, drop = (a, b) if a.n_obs >= b.n_obs else (b, a)
                     self._merge_into(keep, drop)
                     merged = True
@@ -241,6 +267,7 @@ class TargetTracker(object):
         keep.axis_sum += drop.axis_sum
         keep.side_vec += drop.side_vec
         keep.seen_vec += drop.seen_vec
+        keep.front_vec += drop.front_vec
         for k, v in drop.star_votes.items():
             keep.star_votes[k] = keep.star_votes.get(k, 0) + v
         self.tracks.remove(drop)
@@ -362,7 +389,8 @@ class TargetTracker(object):
                 merged = False
                 for i, a in enumerate(cls):
                     for b in cls[i + 1:]:
-                        if a.best()[0] == b.best()[0] and float(np.hypot(*(a.xy - b.xy))) <= r:
+                        if a.best()[0] == b.best()[0] and float(np.hypot(*(a.xy - b.xy))) <= r and \
+                                not self.different_faces(a, b):
                             self._merge_into(a, b) if a.n_obs >= b.n_obs else self._merge_into(b, a)
                             cls = [t for t in self.tracks if t.n_class_obs > 0 and self.is_target(t)]
                             merged = True
@@ -412,7 +440,8 @@ class TargetTracker(object):
           3. then cards seen (n_obs >= min_obs) but never read: the position can still score, so they
              are listed with a guessed class (the class with the fewest entries so far).
         Entries closer than `dedupe` m to a better one are dropped (one entry per card).
-        Each entry: {id, x, y, class, confidence, confirmed, quality, rank}."""
+        Each entry: {id, x, y, class, confidence, confirmed, quality, rank, facing}; facing = the
+        direction the print faces (unit vector, tracker frame, not turned by to_frame) or None."""
         conf, read, seen = [], [], []
         for t in self.tracks:
             c, p = t.best()
@@ -433,7 +462,10 @@ class TargetTracker(object):
                 if len(out) >= n:
                     break
                 t = e[-1]
-                if any(float(np.hypot(*(t.xy - np.array(o['_xy'])))) < dedupe for o in out):
+                # 10 Dec: a piece can carry cards on several faces: only a card facing the same way
+                # is the same card
+                if any(float(np.hypot(*(t.xy - np.array(o['_xy'])))) < dedupe and
+                       not self.different_faces(t, o['_t']) for o in out):
                     continue
                 if guess:
                     c, p = min(TARGET_CLASSES, key=lambda k: (counts[k], TARGET_CLASSES.index(k))), 0.0
@@ -446,10 +478,11 @@ class TargetTracker(object):
                 out.append({'id': t.id, 'x': round(float(x), 2), 'y': round(float(y), 2), 'class': c,
                             'confidence': round(float(p), 3), 'confirmed': bool(self.confirmed(t)),
                             'quality': round(t.quality(), 3), 'guessed': guess, 'star': t.star(),
-                            '_xy': (float(t.xy[0]), float(t.xy[1]))})
+                            'facing': None if t.normal is None else (float(t.normal[0]), float(t.normal[1])),
+                            '_xy': (float(t.xy[0]), float(t.xy[1])), '_t': t})
         for i, o in enumerate(out):
             o['rank'] = i + 1
-            del o['_xy']
+            del o['_xy'], o['_t']
         return out
 
     def allowed_exits(self):
