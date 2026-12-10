@@ -253,6 +253,7 @@ target_tracker:
     # (638, 0), green's (0, 972), blue's (638, 972). The red corner comes from course_squash.yaml corner_colours.
     answer_header: false
     answer_format: "class_cm"   # "xy_class" = the old "x,y,class" in metres
+    answer_clamp: true          # 10 Dec: positions outside the court (drift) pulled onto it before writing
     answer_frame: "red_corner"  # others: "start" = origin where the car starts, x = its heading;
                                 # "zone" = the start zone's outer corner, axes along the walls;
                                 # "arena" = SW corner; "custom" = answer_origin [x, y, yaw_deg] (arena frame)

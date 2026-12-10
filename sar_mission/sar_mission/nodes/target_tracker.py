@@ -31,6 +31,7 @@ import tf2_ros
 from ..core.perception import bbox_point, board_normal
 from ..core import semantic_map as SM
 from ..core.score import answer_frame
+from ..core import answer_fix as AF
 from ..core.tracker import TARGET_CLASSES, TargetTracker, probs_from_label
 from . import ros_utils as U
 
@@ -61,6 +62,7 @@ class TargetTrackerNode(Node):
         self.answer_header = bool(U.param(self, 'answer_header', True))
         self.frame_name = str(U.param(self, 'answer_frame', 'start'))
         self.answer_format = str(U.param(self, 'answer_format', 'xy_class'))
+        self.clamp_answers = bool(U.param(self, 'answer_clamp', True))
         red = None
         course = U.course_from_params(self)
         if course and course.get('corner_colours'):
@@ -269,8 +271,13 @@ class TargetTrackerNode(Node):
         """The answer list in the judges' frame, plus the start-frame position for the map."""
         out = []
         for e in self.tracker.answer(None, n=12):
-            fx, fy = self.to_answer(e['x'], e['y'])
-            r = SM.entry_record(dict(e, x=round(fx, 2), y=round(fy, 2)), (e['x'], e['y']))
+            ox, oy = e['x'], e['y']
+            if self.clamp_answers:
+                # 10 Dec: drift put cards outside the court; only positions on the court can score
+                ax, ay = AF.clamp_to_court(*self.arena.to_arena(ox, oy), self.arena.size_x, self.arena.size_y)
+                ox, oy = self.arena.to_odom(ax, ay)
+            fx, fy = self.to_answer(ox, oy)
+            r = SM.entry_record(dict(e, x=round(fx, 2), y=round(fy, 2)), (ox, oy))
             out.append(r)
         return out
 
