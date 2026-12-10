@@ -3,8 +3,12 @@
 
     python3 tools/answer_redo.py <run folder> [<bag folder>]
 
-<run folder>: ~/run_logs/mission_<MMDD_HHMMSS>  (sar_run/ and settings/ inside)
-<bag folder>: ~/bags/mission_<MMDD_HHMMSS>      (optional: without it only the "snap" files are made)
+    python3 tools/answer_redo.py latest                      # the newest mission run, its bag found
+    python3 tools/answer_redo.py latest --use snap80         # hand in another file than answer_hybrid
+
+<run folder>: ~/run_logs/mission_<MMDD_HHMMSS>  (sar_run/ and settings/ inside), or "latest"
+<bag folder>: ~/bags/mission_<MMDD_HHMMSS>      (found by name when left out; without a bag only the
+                                                 "snap" files are made)
 
 Never touches the car's own sar_run/answer.csv. Writes new files to <run folder>/sar_run/redo/:
 
@@ -14,8 +18,16 @@ Never touches the car's own sar_run/answer.csv. Writes new files to <run folder>
   answer_rays.csv      every card read followed along the camera's line of sight to the first box or
                        cone it hits: the card goes on that face. Reads of one face are voted into one
                        line. Lines the rays could not place are filled in from the car's file.
+  answer_hybrid.csv    the car's own lines and classes, each moved onto the rays' face for the same
+                       class within 1 m (each rays line used once). Never adds or drops a line.
+                       Simulated with 11 cards (redo/synth): as good as the car's file with no drift,
+                       better with 0.4-0.9 m of drift (cards within 30 cm: 9.4 vs 7.2 at 0.4 m).
 
-The 11 Dec court slot (cards at known places, tools/slot_review.py) decides which file to hand in.
+The chosen file (answer_hybrid.csv, or --use car / snap50 / snap80 / snap120 / rays) is checked (at most
+12 lines, known classes, on the court) and copied to <run folder>/ANSWER_TO_HAND_IN.csv and
+~/ANSWER_TO_HAND_IN.csv.
+
+The 11 Dec court slot (cards at known places, tools/slot_review.py) checks which file is best.
 Takes a few seconds.
 """
 import csv
@@ -41,6 +53,7 @@ CARD_FH = 140.0              # bbox height (px) x range (m), median of 10 Dec re
 MAX_RANGE = 4.5
 MIN_P = 0.6                  # a read counts if its best class has at least this probability
 MERGE_SAME = 0.6             # rays line and car line of the same class this close = the same card
+HYBRID_MOVE = 1.0            # hybrid: a car line moves onto a rays line of its class this close (m)
 
 
 # ---- inputs ------------------------------------------------------------------------------------
@@ -67,6 +80,13 @@ def read_answer(path):
         if len(parts) == 3 and parts[0].upper() in CLASSES:
             rows.append((parts[0].upper(), float(parts[1]), float(parts[2])))
     return rows
+
+
+def clamp_rows(rows, size, margin=2.0):
+    """Lines pulled onto the court (judges' cm): only positions on the court can score (the car does this
+    too since 10 Dec, answer_clamp)."""
+    X, Y = size[1] * 100.0, size[0] * 100.0
+    return [(c, min(max(x, margin), X - margin), min(max(y, margin), Y - margin)) for c, x, y in rows]
 
 
 def write_answer(path, rows):
@@ -161,6 +181,12 @@ def rays_lines(bag, arena, course, size, log):
     if not len(od):
         log('   no /sar/odom in the bag: no rays file')
         return None
+    return place_reads(card_reads(bag), od, arena, course, size, log)
+
+
+def place_reads(reads, od, arena, course, size, log=print):
+    """reads: [(stamp, bbox, probs)]; od: array of (stamp, x, y, yaw), the car's pose in the start frame.
+    -> answer lines [{'cls', 'w', 'n', 'piece', 'xy' (judges cm)}], most votes first."""
     segs = []
     for i, p in enumerate(course['obstacles']):
         for j, sg in enumerate(piece_faces(p)):
@@ -170,7 +196,7 @@ def rays_lines(bag, arena, course, size, log):
     segs += [(('wall', k), sg) for k, sg in enumerate(walls)]
     faces = {}
     n = dict(reads=0, weak=0, wall=0, none=0, range=0, used=0)
-    for stamp, bb, probs in card_reads(bag):
+    for stamp, bb, probs in reads:
         n['reads'] += 1
         cls = max(CLASSES, key=lambda c: probs.get(c, 0.0))
         if probs.get(cls, 0.0) < MIN_P:
@@ -230,8 +256,54 @@ def rays_lines(bag, arena, course, size, log):
     return kept
 
 
-def main(run, bag_dir=None):
-    run = os.path.expanduser(run.rstrip('/'))
+def hybrid(car, lines):
+    """The car's lines, each moved onto the nearest unused rays line of the same class within HYBRID_MOVE."""
+    out, used = [], set()
+    for cls, x, y in car:
+        best = None
+        for i, l in enumerate(lines):
+            if i in used or l['cls'] != cls:
+                continue
+            d = math.hypot(l['xy'][0] - x, l['xy'][1] - y)
+            if d < HYBRID_MOVE * 100.0 and (best is None or d < best[0]):
+                best = (d, i)
+        if best is None:
+            out.append((cls, x, y))
+        else:
+            used.add(best[1])
+            out.append((cls,) + tuple(lines[best[1]]['xy']))
+    return out
+
+
+def check(rows, size):
+    """Problems with an answer file: [text]. Judges' frame: x 0..short wall, y 0..long wall, in cm."""
+    bad = []
+    if not rows:
+        bad.append('no lines')
+    if len(rows) > 12:
+        bad.append('%d lines (at most 12 count)' % len(rows))
+    for cls, x, y in rows:
+        if cls not in CLASSES:
+            bad.append('class %s' % cls)
+        if not (0 <= x <= size[1] * 100.0 and 0 <= y <= size[0] * 100.0):
+            bad.append('%s at (%d, %d) is off the court' % (cls, x, y))
+    return bad
+
+
+def find_latest(base='~/run_logs'):
+    base = os.path.expanduser(base)
+    runs = sorted(d for d in os.listdir(base) if d.startswith('mission_') and os.path.isdir(os.path.join(base, d)))
+    if not runs:
+        sys.exit('no mission_* folder in %s' % base)
+    return os.path.join(base, runs[-1])
+
+
+def main(run, bag_dir=None, use='hybrid'):
+    run = find_latest() if run == 'latest' else os.path.expanduser(run.rstrip('/'))
+    if bag_dir is None:
+        guess = os.path.expanduser(os.path.join('~/bags', os.path.basename(run)))
+        if os.path.isdir(guess):
+            bag_dir = guess
     sr = os.path.join(run, 'sar_run')
     out = os.path.join(sr, 'redo')
     os.makedirs(out, exist_ok=True)
@@ -272,20 +344,51 @@ def main(run, bag_dir=None):
                 if k not in used_car:
                     rows.append(c)
             p = os.path.join(out, 'answer_rays.csv')
-            write_answer(p, rows)
+            write_answer(p, clamp_rows(rows, size))
             log('   made answer_rays.csv: %d lines from the rays, %d filled in from the car\'s file'
                 % (min(n_rays, 12), max(0, min(len(rows), 12) - n_rays)))
+            hy = hybrid(car, lines)
+            write_answer(os.path.join(out, 'answer_hybrid.csv'), clamp_rows(hy, size))
+            moved = sum(1 for a, b in zip(car, hy) if (a[1], a[2]) != (b[1], b[2]))
+            log('   made answer_hybrid.csv: the car\'s %d lines, %d moved onto a face the rays found' % (len(car), moved))
             log('\n   rays lines (votes, reads, piece):')
             for l in lines[:12]:
                 log('     %-8s %4.0f, %4.0f   %.1f  %d  #%d' % (l['cls'], l['xy'][0], l['xy'][1], l['w'], l['n'],
                                                                l['piece']))
+    else:
+        log('   no bag found (~/bags/%s): no rays / hybrid files' % os.path.basename(run))
     log('\n   files in %s (the car\'s answer.csv is unchanged)' % out)
+    pick = os.path.join(out, 'answer_%s.csv' % use)
+    if not os.path.exists(pick):
+        log('   answer_%s.csv was not made: handing in the car\'s own file' % use)
+        pick = os.path.join(out, 'answer_car.csv')
+    rows = read_answer(pick) if os.path.exists(pick) else []
+    if not rows and pick != os.path.join(out, 'answer_car.csv'):
+        log('   !! %s is empty: handing in the car\'s own file instead' % os.path.basename(pick))
+        pick = os.path.join(out, 'answer_car.csv')
+        rows = read_answer(pick) if os.path.exists(pick) else []
+    off = check(rows, size)
+    rows = clamp_rows(rows[:12], size)          # any line still off the court goes onto its edge
+    bad = check(rows, size)
+    final = os.path.expanduser('~/ANSWER_TO_HAND_IN.csv')
+    write_answer(final, rows)
+    shutil.copyfile(final, os.path.join(run, 'ANSWER_TO_HAND_IN.csv'))
+    log('\n==> HAND IN: ~/ANSWER_TO_HAND_IN.csv  (from %s, %d lines%s%s)'
+        % (os.path.basename(pick), len(rows), ', fixed: ' + '; '.join(off) if off else '',
+           ', PROBLEMS: ' + '; '.join(bad) if bad else ', checked OK'))
+    log(open(final).read().rstrip())
     with open(os.path.join(out, 'redo_report.txt'), 'w') as f:
         f.write('\n'.join(report) + '\n')
 
 
 if __name__ == '__main__':
-    if len(sys.argv) not in (2, 3):
+    args = sys.argv[1:]
+    use = 'hybrid'
+    if '--use' in args:
+        k = args.index('--use')
+        use = args[k + 1].lower() if k + 1 < len(args) else 'hybrid'
+        del args[k:k + 2]
+    if use not in ('hybrid', 'car', 'snap50', 'snap80', 'snap120', 'rays') or len(args) not in (1, 2):
         print(__doc__)
         sys.exit(1)
-    main(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else None)
+    main(args[0], args[1] if len(args) == 2 else None, use)
