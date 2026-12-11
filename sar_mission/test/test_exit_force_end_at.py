@@ -34,6 +34,14 @@ def test_exit_force_without_any_star():
     assert m.exit_colour == 'red'
 
 
+def test_retime():
+    m, _ = make(lanes_end=450.0, ring_end=450.0, forced_exit=500.0, estop=590.0)
+    r, f, e = m.retime(420.0)
+    assert (r, f, e) == (300.0, 330.0, 420.0) and m.p.lanes_end == 300.0
+    r, f, e = m.retime(100.0)                  # very little time: leave almost at once
+    assert e == 100.0 and f == 10.0 and r == 5.0
+
+
 def test_exit_force_start_zone():
     m, arena = make(exit_force='start')
     m._choose_gate(0.0, Pose2D(3.0, 1.0, 0.0), {'allowed': ['green']}, {})

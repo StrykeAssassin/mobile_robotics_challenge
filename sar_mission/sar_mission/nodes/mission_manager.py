@@ -49,6 +49,10 @@ class MissionManager(Node):
         self.mats = {}
         self.go = kw['start_on'] != 'topic'
         self.reported = False
+        # 11 Dec: end_at:=13:30 (car.launch.py): the run is over end_margin s before this clock time (epoch s)
+        self.end_at = float(U.param(self, 'end_at', 0.0) or 0.0)
+        self.end_margin = float(U.param(self, 'end_margin', 30.0))
+        self.end_applied = False
         self.n_events = 0
         self.create_subscription(Odometry, U.param(self, 'odom_topic', '/zed/zed_node/odom'), self.on_odom,
                                  U.SENSOR_QOS)
@@ -248,6 +252,16 @@ class MissionManager(Node):
         self.state_pub.publish(st)
         for fb in self.logic.pop_feedback():
             self.fb_pub.publish(U.json_msg(fb))
+        if self.end_at > 0 and not self.end_applied and self.logic.state != 'WAIT':
+            # the clock started (first move): fit the timers to the time left until end_at
+            self.end_applied = True
+            import time as _time
+            el = self.logic.elapsed(now)
+            left = self.end_at - self.end_margin - _time.time()
+            r, f, e = self.logic.retime(el + left, whole_search=self.search_route)
+            self.get_logger().warn('END AT %s: %.0f s left -> search until %.0f s, leave by %.0f s, stop at %.0f s'
+                                   % (_time.strftime('%H:%M:%S', _time.localtime(self.end_at - self.end_margin)),
+                                      left, r, f, e))
         for e in self.logic.events[self.n_events:]:
             self.get_logger().info(e)
         self.n_events = len(self.logic.events)

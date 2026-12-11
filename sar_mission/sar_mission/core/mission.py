@@ -153,6 +153,16 @@ class MissionLogic(object):
     def elapsed(self, now):
         return 0.0 if self.t_start is None else now - self.t_start
 
+    def retime(self, end, whole_search=True):
+        """11 Dec: the run must be over at a clock time. `end` = seconds from the first move to the stop:
+        search until end - 120, leave by end - 90, stop at end (as run_minutes:=N)."""
+        p = self.p
+        p.estop = max(end, 30.0)
+        p.forced_exit = max(p.estop - 90.0, 10.0)
+        p.ring_end = max(p.estop - 120.0, 5.0)
+        p.lanes_end = p.ring_end if whole_search else min(p.lanes_end, p.ring_end)
+        return p.ring_end, p.forced_exit, p.estop
+
     def _set_state(self, now, state, route, idx=0):
         self.log(now, '%s -> %s' % (self.state, state))
         self.state = state

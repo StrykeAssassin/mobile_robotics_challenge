@@ -9,6 +9,7 @@
 Useful switches:
   detector:=false   run without the YOLO node (e.g. obstacle tests only)
   mission:=false    everything except mission_manager (publish /sar/route yourself for tests)
+  end_at:=13:30     the run is over by this clock time (stops 30 s before; timers fitted at the first move)
   exit_colour:=red  always leave by this zone (start / yellow / blue / green / red), whatever the stars say
   run_minutes:=6    a mission of 6 minutes (any N >= 3): search until N-2 min, leave by N-1.5, stop at N
   test_mode:=true   short practice run: same code, but the search ends at 40 s, the exit is forced at
@@ -88,6 +89,26 @@ def _nodes(context):
                      'forced_exit': end - 90.0, 'estop': end})
         print('[car.launch] RUN %s min: search until %.0f s, leave by %.0f s, stop at %.0f s'
               % (rm, end - 120.0, end - 90.0, end))
+    ea = LaunchConfiguration('end_at').perform(context).strip()
+    if ea:
+        # 11 Dec: end_at:=13:30: the car must be in the exit zone and stopped by this clock time. The timers
+        # are fitted when the car first moves (mission_manager): stop end_margin (30 s) before it, leave
+        # 90 s before the stop, search until 120 s before it. Uses this computer's clock: check it below
+        import datetime as _dt
+        try:
+            hh, mm = [int(v) for v in ea.replace('.', ':').replace('h', ':').split(':')[:2]]
+        except ValueError:
+            raise RuntimeError('end_at:=%s: give the time as HH:MM, e.g. end_at:=13:30' % ea)
+        nowdt = _dt.datetime.now()
+        end = nowdt.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        left = (end - nowdt).total_seconds()
+        if left < 240.0:
+            raise RuntimeError('end_at:=%s is only %.0f s from now (this computer says %s): at least 4 min'
+                               % (ea, left, nowdt.strftime('%H:%M:%S')))
+        over['end_at'] = float(end.timestamp())
+        print('[car.launch] END AT %s: this computer\'s clock says %s (CHECK it against your watch), %.0f min left; '
+              'the car stops at %s' % (end.strftime('%H:%M'), nowdt.strftime('%H:%M:%S'), left / 60.0,
+                                       (end - _dt.timedelta(seconds=30)).strftime('%H:%M:%S')))
     known = bool(prior)
     if corner == 'AUTO' and not known:
         print('[car.launch] start_corner:=auto needs the map (prior_map:=course): using SW')
@@ -214,7 +235,7 @@ def _extras(context):
     with open(os.path.join(sdir, 'launch_args.txt'), 'w') as f:
         for k in ('start_corner', 'detector', 'mission', 'manual', 'prior_map', 'course_file', 'bag', 'monitor',
                   'frames', 'frames_period', 'launch_zed', 'zed_profile', 'pixel_step', 'region_threads', 'detector_nice',
-                  'cards', 'people', 'exit_colour', 'test_mode', 'slot_mode', 'run_minutes'):
+                  'cards', 'people', 'exit_colour', 'test_mode', 'slot_mode', 'run_minutes', 'end_at'):
             f.write('%s: %s\n' % (k, LaunchConfiguration(k).perform(context)))
     repo = os.path.expanduser('~/mobile_robotics_challenge')
     try:
@@ -253,6 +274,8 @@ def generate_launch_description():
         DeclareLaunchArgument('test_mode', default_value='false', description='short run: car stops 90 s after it first moves'),
         DeclareLaunchArgument('slot_mode', default_value='false',
                               description='6 min mission (= run_minutes:=6): search to 4:00, exit by 4:30, stop at 6:00'),
+        DeclareLaunchArgument('end_at', default_value='',
+                              description='clock time HH:MM the run must be over by (stops 30 s before it)'),
         DeclareLaunchArgument('run_minutes', default_value='',
                               description='mission of N minutes: search until N-2, exit by N-1.5, stop at N'),
         DeclareLaunchArgument('bag', default_value='true', description='record a small rosbag of the run'),
