@@ -173,7 +173,9 @@ def card_reads(bag):
         for it in d.get('items', []):
             if it.get('kind') == 'board' and it.get('probs') and it.get('bbox'):
                 pr = dict((k.upper(), float(v)) for k, v in it['probs'].items())
-                out.append((float(d['stamp']), it['bbox'], pr))
+                # the camera's time when the bag has it (11 Dec on); before, the processing time (the
+                # frame was 3-7 s older than that: rays from older bags use a pose from after the frame)
+                out.append((float(d.get('image_stamp') or d['stamp']), it['bbox'], pr))
     return out
 
 
