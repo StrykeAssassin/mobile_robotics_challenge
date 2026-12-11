@@ -19,6 +19,7 @@ import csv
 import math
 import os
 import time
+from collections import deque
 
 import numpy as np
 from nav_msgs.msg import OccupancyGrid, Odometry
@@ -28,7 +29,7 @@ from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
 import tf2_ros
 
-from ..core.perception import bbox_point, board_normal
+from ..core.perception import bbox_point, board_normal, nearest_stamped
 from ..core import semantic_map as SM
 from ..core.score import answer_frame
 from ..core import answer_fix as AF
@@ -95,7 +96,15 @@ class TargetTrackerNode(Node):
         self.depth_shape = None
         self.pose = None
         self.t0 = U.now_sec(self)
-        self.tf_buffer = tf2_ros.Buffer()
+        # 11 Dec: the card detector's frames are 3-7 s old when their boxes arrive (0.3 frames/s), and the
+        # boxes were placed with the LATEST depth image and camera pose: a card read while turning landed
+        # metres away (10:08: a HOSTAGE seen from the start box was put at the far end). Now the depth image
+        # and the camera pose of the frame's own time are used (history kept 12 s); without them, the latest
+        self.at_image_time = bool(U.param(self, 'depth_at_image_time', True))
+        self.depth_hist = deque()
+        self.n_at_time, self.n_latest = 0, 0
+        import rclpy.duration
+        self.tf_buffer = tf2_ros.Buffer(cache_time=rclpy.duration.Duration(seconds=20.0))
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
         self.create_subscription(String, '/sar/detections', self.on_detections, U.RELIABLE_QOS)
         self.create_subscription(String, '/sar/inspect_feedback', self.on_feedback, U.RELIABLE_QOS)
@@ -138,6 +147,13 @@ class TargetTrackerNode(Node):
         self.depth = U.image_to_numpy(msg)
         self.depth_frame = msg.header.frame_id
         self.depth_shape = self.depth.shape
+        if self.at_image_time:
+            st = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+            # at most 4 a second, the last 12 s (~48 images, ~45 MB at 640 x 360)
+            if not self.depth_hist or st - self.depth_hist[-1][0] >= 0.24:
+                self.depth_hist.append((st, self.depth))
+            while self.depth_hist and st - self.depth_hist[0][0] > 12.0:
+                self.depth_hist.popleft()
 
     def on_feedback(self, msg):
         fb = U.json_from(msg)
@@ -191,9 +207,22 @@ class TargetTrackerNode(Node):
         # camera-frame boxes: need depth, intrinsics and the camera pose
         if self.depth is None or self.K is None:
             return
-        tf = U.lookup(self.tf_buffer, self.odom_frame, self.depth_frame)
+        depth, tf = self.depth, None
+        stamp = float(d.get('image_stamp') or 0.0)          # the camera's time (board_detector, 11 Dec)
+        if self.at_image_time and stamp > 0:
+            dimg = nearest_stamped(self.depth_hist, stamp, 0.3)
+            tf_then = U.lookup_at(self.tf_buffer, self.odom_frame, self.depth_frame, stamp)
+            if dimg is not None and tf_then is not None:
+                depth, tf = dimg, tf_then
+                self.n_at_time += 1
+        if tf is None:
+            tf = U.lookup(self.tf_buffer, self.odom_frame, self.depth_frame)
+            self.n_latest += 1
         if tf is None:
             return
+        if (self.n_at_time + self.n_latest) % 20 == 1:
+            self.get_logger().info('card boxes placed with the depth and pose of their own frame: %d, with the '
+                                   'latest (no history then): %d' % (self.n_at_time, self.n_latest))
         R, t = tf
         fx, fy, cx, cy = self.K
         w, h = d.get('width') or self.depth_shape[1], d.get('height') or self.depth_shape[0]
@@ -202,11 +231,11 @@ class TargetTrackerNode(Node):
             bb = it.get('bbox')
             if not bb or (bb[3] - bb[1]) < self.min_board_px:
                 continue
-            xyz, n = bbox_point(self.depth, bb, fx, fy, cx, cy, scale=scale)
+            xyz, n = bbox_point(depth, bb, fx, fy, cx, cy, scale=scale)
             if xyz is None:
                 continue
             p = R @ xyz + t
-            nrm = board_normal(self.depth, bb, fx, fy, cx, cy, scale=scale)
+            nrm = board_normal(depth, bb, fx, fy, cx, cy, scale=scale)
             n2 = None
             if nrm is not None:
                 no = R @ nrm

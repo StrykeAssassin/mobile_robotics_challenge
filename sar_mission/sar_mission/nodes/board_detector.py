@@ -339,7 +339,8 @@ class BoardDetector(Node):
         self.stats['faces'] += sum(1 for it in items if it.get('probs'))
         self.stats['backs'] += sum(1 for it in items if it.get('back'))
         self.pub.publish(String(data=encode_detections(now, msg.header.frame_id, items,
-                                                       img.shape[1], img.shape[0])))
+                                                       img.shape[1], img.shape[0],
+                                                       image_stamp=U.stamp_sec(msg))))
 
     @staticmethod
     def _covered(it, items):
@@ -490,7 +491,8 @@ class BoardDetector(Node):
         for job in self._proposal_jobs(img, msg.header.frame_id, now, boards, self.look_max):
             items += self._classify_job(img, job, self.matcher)
         self.pub.publish(String(data=encode_detections(now, msg.header.frame_id, items,
-                                                       img.shape[1], img.shape[0])))
+                                                       img.shape[1], img.shape[0],
+                                                       image_stamp=U.stamp_sec(msg))))
 
     def _match(self, img, it, x1, y1, x2, y2):
         """Reference matching on the card box. A confident match decides the class (the classifier,

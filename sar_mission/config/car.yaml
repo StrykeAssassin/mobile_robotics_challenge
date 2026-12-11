@@ -260,6 +260,8 @@ mission_manager:
 
 target_tracker:
   ros__parameters:
+    depth_at_image_time: true   # 11 Dec: card boxes placed with the depth image and camera pose of their own
+                                # frame (3-7 s old by then), not the latest ones. false = before
     use_depth: true
     depth_topic: "/zed/zed_node/depth/depth_registered"
     camera_info_topic: "/zed/zed_node/depth/camera_info"

@@ -88,8 +88,13 @@ def board_normal(depth, bbox, fx, fy, cx, cy, scale=(1.0, 1.0), step=2, rng=None
 #             "xyz": [x, y, z], "normal": [nx, ny],   # optional, already in `frame` (fake detector)
 #             "colour": "red"}]}                  # optional, exit sign colour
 
-def encode_detections(stamp, frame, items, width=0, height=0):
-    return json.dumps({'stamp': stamp, 'frame': frame, 'width': width, 'height': height, 'items': items})
+def encode_detections(stamp, frame, items, width=0, height=0, image_stamp=None):
+    """stamp: when the frame was processed. image_stamp (11 Dec): when the camera took it (the frame is
+    often 3-7 s old by then): place the boxes with the depth and pose of that time."""
+    d = {'stamp': stamp, 'frame': frame, 'width': width, 'height': height, 'items': items}
+    if image_stamp:
+        d['image_stamp'] = image_stamp
+    return json.dumps(d)
 
 
 def decode(text):
@@ -212,3 +217,13 @@ def card_regions(objects, fx, fy, card_h=0.42, scale=(1.0, 1.0), pad=0.35):
         top = min(v1 * sy, bot - hp) - pad * hp
         out.append(([cxp - half_w, top, cxp + half_w, bot + pad * hp], hp))
     return out
+
+
+def nearest_stamped(history, stamp, max_gap):
+    """history: [(stamp, item)] oldest first. The item stamped nearest `stamp`, if within max_gap s."""
+    best = None
+    for st, it in history:
+        d = abs(st - stamp)
+        if d <= max_gap and (best is None or d < best[0]):
+            best = (d, it)
+    return None if best is None else best[1]

@@ -185,6 +185,28 @@ def lookup(tf_buffer, target, source, timeout=0.05):
     return quat_to_rot(q.x, q.y, q.z, q.w), np.array([t.x, t.y, t.z])
 
 
+def stamp_sec(msg):
+    """A message's header time in seconds (0.0 if it has none)."""
+    try:
+        return msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+    except AttributeError:
+        return 0.0
+
+
+def lookup_at(tf_buffer, target, source, stamp, timeout=0.05):
+    """As lookup(), at time `stamp` (s) instead of the latest: None if the buffer has nothing then."""
+    try:
+        sec = int(stamp)
+        tr = tf_buffer.lookup_transform(target, source, rclpy.time.Time(seconds=sec,
+                                                                           nanoseconds=int((stamp - sec) * 1e9)),
+                                        timeout=rclpy.duration.Duration(seconds=timeout))
+    except Exception:   # noqa: BLE001 - tf2 raises several exception types
+        return None
+    q = tr.transform.rotation
+    t = tr.transform.translation
+    return quat_to_rot(q.x, q.y, q.z, q.w), np.array([t.x, t.y, t.z])
+
+
 def pose2d_from_tf(tf):
     """Planar pose of a frame given its (R, t) in the odom frame (yaw of its x axis)."""
     R, t = tf
