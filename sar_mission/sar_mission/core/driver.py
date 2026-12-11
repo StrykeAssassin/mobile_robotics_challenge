@@ -71,6 +71,10 @@ class DriverParams(object):
         self.rear_need = 0.35             # reverse only along an arc clear this far behind the car
         self.rear_check = 0.4             # while reversing: stop when under 0.2 m of the next rear_check m is clear
                                           # (sim 3 Dec: 0.6 / 0.8 left the car pushing forward into pieces)
+        self.frozen_reverse_after = 0.0   # s blocked with no reverse and no escape allowed before ONE short
+                                          # blind reverse (reverse_time), ignoring the rear check; 0 = off.
+                                          # 11 Dec 10:08: frozen 110 s in a pocket at the back wall, open floor
+                                          # behind it; the rear check saw cone #3 there from a pose 2.5 m off
         for k, v in kw.items():
             if not hasattr(self, k):
                 raise AttributeError('unknown driver param %s' % k)
@@ -124,6 +128,9 @@ class DriverLogic(object):
         self.blocked_since = None
         self.burst_until = None
         self.burst_u = 0.0
+        self.frozen_since = None          # blocked with nothing allowed since (frozen_reverse_after)
+        self.blind = False                # the reverse under way is a blind one (no rear check)
+        self.n_blind = 0
         self._arcs = {}
 
     # --------------------------------------------------------------------------------------
@@ -280,11 +287,12 @@ class DriverLogic(object):
             return DriverOutput(0.0, 0, 'reached', front)
 
         if self.reverse_until is not None:
-            rear_ok = self.rear_free(pose, -self.reverse_side, horizon=p.rear_check) >= 0.2
+            rear_ok = self.blind or self.rear_free(pose, -self.reverse_side, horizon=p.rear_check) >= 0.2
             moving = self.slow_since is None or now - self.slow_since < p.reverse_patience
             if now < self.reverse_until and rear_ok and moving:
                 return self._stuck_check(now, DriverOutput(-self.reverse_side, -1, 'reversing', front), speed_est)
             self.reverse_until = None
+            self.blind = False
             if not (rear_ok and moving):
                 self.no_reverse_until = now + 4.0      # wall behind: escape forwards for a while
 
@@ -342,11 +350,17 @@ class DriverLogic(object):
                     if self.burst_until is not None:
                         if now < self.burst_until:
                             self.last_choice = self.burst_u
+                            self.frozen_since = None
                             return DriverOutput(self.burst_u, 1, 'last_resort', front, free)
                         # burst over: stop, look again, and allow another burst after a short wait
                         self.burst_until = None
                         self.blocked_since = now - p.last_resort_after + 2.0
+                if rev is None:
+                    blind = self._frozen_reverse(now, pose, front, free, speed_est)
+                    if blind is not None:
+                        return blind
                 if rev is not None:
+                    self.frozen_since = None
                     if self.rev_pose is not None and math.hypot(pose.x - self.rev_pose[0],
                                                                 pose.y - self.rev_pose[1]) < p.reverse_reset:
                         self.n_reverse += 1        # still in the same pocket: back out further
@@ -365,12 +379,41 @@ class DriverLogic(object):
         self.burst_until = None
         if front < p.stop_dist and choice == 0.0:
             self.slow_since = None
+            # the hard stop (raw front sector) with the arcs clear: no reverse logic runs here, so a car
+            # nose-in at something can stand forever; the frozen timer covers it too
+            blind = self._frozen_reverse(now, pose, front, free, speed_est)
+            if blind is not None:
+                return blind
             return DriverOutput(0.0, 0, 'blocked', front, free)
+        self.frozen_since = None
         if choice != self.last_choice:
             self.last_change = now
         self.last_choice = choice
         out = DriverOutput(choice, 1, status, front, free)
         return self._stuck_check(now, out, speed_est)
+
+    def _frozen_reverse(self, now, pose, front, free, speed_est):
+        """Standing blocked with nothing allowed for frozen_reverse_after s: the rear check may be judging
+        from a wrong pose (11 Dec). One short reverse along the arc it thinks has most room (straight on a
+        tie), without the rear check; then the timer starts again. None while still waiting."""
+        p = self.p
+        if p.frozen_reverse_after <= 0 or not p.reverse_allowed:
+            return None
+        if self.frozen_since is None:
+            self.frozen_since = now
+            return None
+        if now - self.frozen_since < p.frozen_reverse_after:
+            return None
+        opts = sorted(p.steer_options, key=abs)
+        room = dict((u, self.rear_free(pose, u)) for u in opts)
+        rev = max(opts, key=lambda u: (round(room[u], 1), -abs(u)))
+        self.frozen_since = None
+        self.n_blind += 1
+        self.blind = True
+        self.reverse_until = now + p.reverse_time
+        self.reverse_side = -rev
+        self.slow_since = None
+        return self._stuck_check(now, DriverOutput(rev, -1, 'reversing_blind', front, free), speed_est)
 
     def _stuck_check(self, now, out, speed_est):
         if out.speed != 0 and abs(speed_est) < self.p.stuck_speed:

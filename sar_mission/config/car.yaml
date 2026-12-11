@@ -42,6 +42,10 @@
                                    # after the command; 0.8-1.1 s commands moved it 0.15-0.44 m, 1.5-2.6 s
                                    # commands 0.4-1.0 m at up to 0.84 m/s (the "too strong" reverses)
     reverse_after: 4.0             # s blocked before reversing (4 Dec court: at once = constant back-and-forth)
+    frozen_reverse_after: 20.0     # 11 Dec: blocked this long with no reverse or escape allowed -> one short
+                                   # blind reverse (reverse_time), ignoring the rear check. 10:08 run: frozen
+                                   # 110 s at the back wall, open floor behind; the rear check judged from a
+                                   # pose 2.5 m off. 0 = off
     reverse_linear: -0.2           # car_control: -0.2 -> throttle 90, -0.3 -> 89 (stronger). Was -0.3
     rear_need: 0.35                # m clear behind (remembered scans + mapped pieces) before reversing
     rear_check: 0.4                # m looked ahead while reversing (sim 3 Dec: 0.6/0.8 made it grind forwards)

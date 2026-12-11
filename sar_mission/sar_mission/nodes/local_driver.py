@@ -54,6 +54,7 @@ class LocalDriver(Node):
             reverse_reset=float(U.param(self, 'reverse_reset', 1.0)),
             rear_need=float(U.param(self, 'rear_need', 0.35)),
             rear_check=float(U.param(self, 'rear_check', 0.4)),
+            frozen_reverse_after=float(U.param(self, 'frozen_reverse_after', 0.0)),
             steer_options=opts,
         )
         arena = U.arena_from_params(self)
