@@ -12,15 +12,19 @@
 arena_size: [9.72, 6.38]          # TA. The 3 Dec scan measures 9.68 x 6.35 wall to wall
 corners_photo: ""
 corner_colours: {SW: yellow, SE: blue, NE: green, NW: red}   # so start_corner:=yellow works
-start_positions:                  # car centre on each start mark, facing along the long wall into the court
+start_positions:                  # where the car's POSE (the ZED camera) is at the start, facing along the long wall
   # 8 Dec: every start at the CENTRE of its zone, square to the side wall. The zones measured on the court
   # are 1.065 m along the side wall x 0.755 m along the end wall, in the corners (they were taken to be
   # 1.5 x 1.5 m). Car 0.385 x 0.305 m centred: rear bumper 0.34 m from the end wall, side 0.225 m from the
   # side wall. 7 Dec the inner-corner start failed its check (from there the view looks like another corner).
-  SW: {x: 0.532, y: 0.378, heading: 0}      # heading in degrees (0 = +x, 90 = +y); yellow, facing blue
-  SE: {x: 9.188, y: 0.378, heading: 180}    # blue, facing yellow
-  NE: {x: 9.188, y: 6.002, heading: 180}    # green, facing red
-  NW: {x: 0.532, y: 6.002, heading: 0}      # red, facing green
+  # 11 Dec: the marks were the car's centre (x 0.532 / 9.188), but the pose is the camera at the front of the
+  # car (0.45 m ahead of the rear bumper: 0.34 + 0.45 = 0.79 m from the end wall). Every start check on
+  # 10-11 Dec (all four corners, 50+) fitted the scans 0.27-0.32 m further from the end wall than the old
+  # mark. Moved 0.28 m along the heading. The car is still placed the same way (centred in the zone).
+  SW: {x: 0.812, y: 0.378, heading: 0}      # heading in degrees (0 = +x, 90 = +y); yellow, facing blue
+  SE: {x: 8.908, y: 0.378, heading: 180}    # blue, facing yellow
+  NE: {x: 8.908, y: 6.002, heading: 180}    # green, facing red
+  NW: {x: 0.812, y: 6.002, heading: 0}      # red, facing green
 exits:                            # zone centres with their tape colour. 8 Dec, measured: 1.065 m along the side
                                   # wall (x) x 0.755 m along the end wall (y), in the corners (was 1.5 x 1.5)
   - {colour: yellow, x: 0.5325, y: 0.3775, size_x: 1.065, size_y: 0.755}

@@ -236,8 +236,9 @@ def test_squash_course_file_from_the_scan():
     for k, p in c['starts'].items():
         d = start_pose_from_corner(k, c['arena_size'], 0.75, 'edge')
         assert abs(math.atan2(math.sin(p.yaw - d.yaw), math.cos(p.yaw - d.yaw))) < 0.05
+        # 11 Dec: the mark is the camera (the pose), 0.28 m ahead of the car centre at the zone's centre
         ex, ey = c['exits'][c['corner_colours'][k]]
-        assert abs(p.x - ex) < 0.01 and abs(p.y - ey) < 0.01
+        assert abs(p.x - (ex + 0.28 * math.cos(p.yaw))) < 0.01 and abs(p.y - ey) < 0.01
     pm = course_prior(c)
     for o in c['obstacles']:
         assert pm.lookup(o['x'], o['y']) == OCC
