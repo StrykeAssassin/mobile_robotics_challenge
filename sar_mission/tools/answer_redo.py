@@ -15,8 +15,8 @@ Never touches the car's own sar_run/answer.csv. Writes new files to <run folder>
   answer_car.csv       a copy of the car's file, for reference
   answer_snapNN.csv    the car's answer lines, positions from tracks.csv snapped onto the pieces up to
                        NN cm (50 / 80 / 120). 80 is what the car does, minus the card's facing.
-  answer_rays.csv      every card read followed along the camera's line of sight to the first box or
-                       cone it hits: the card goes on that face. Reads of one face are voted into one
+  answer_rays.csv      every card read followed along the camera's line of sight to the first box,
+                       cone or wall it hits: the card goes there (11 Dec: cards stand at walls too). Reads of one face are voted into one
                        line. Lines the rays could not place are filled in from the car's file.
   answer_hybrid.csv    the car's own lines and classes, each moved onto the rays' face for the same
                        class within 1 m (each rays line used once). Never adds or drops a line.
@@ -52,6 +52,7 @@ FX, CX = 265.0, 320.0        # detector frames 640 x 360 (checked on 10 Dec: bea
 CARD_FH = 140.0              # bbox height (px) x range (m), median of 10 Dec reads (spread about x2)
 MAX_RANGE = 4.5
 MIN_P = 0.6                  # a read counts if its best class has at least this probability
+WALL_CARDS = True            # 11 Dec video: cards also stand at the walls, not only on the pieces
 MERGE_SAME = 0.6             # rays line and car line of the same class this close = the same card
 HYBRID_MOVE = 1.0            # hybrid: a car line moves onto a rays line of its class this close (m)
 
@@ -214,7 +215,7 @@ def place_reads(reads, od, arena, course, size, log=print):
         if hit is None or hit[0] > MAX_RANGE:
             n['none'] += 1
             continue
-        if hit[1][0] == 'wall':
+        if hit[1][0] == 'wall' and not WALL_CARDS:
             n['wall'] += 1
             continue
         est = CARD_FH / max(bb[3] - bb[1], 1.0)
@@ -223,6 +224,15 @@ def place_reads(reads, od, arena, course, size, log=print):
             continue
         n['used'] += 1
         key = hit[1]
+        if key[0] == 'wall':                 # a card standing at a wall: grouped per 0.6 m along that wall
+            along = hit[2][0] if key[1] in (0, 2) else hit[2][1]
+            key = ('wall', key[1], int(along // 0.6))
+            n['wall'] += 1
+            fc = faces.setdefault(key, {'votes': dict((c, 0.0) for c in CLASSES), 'pts': []})
+            for c in CLASSES:
+                fc['votes'][c] += probs.get(c, 0.0)
+            fc['pts'].append(hit[2])
+            continue
         pc = course['obstacles'][key[0]]
         if pc.get('type') == 'cone':          # a cone's 8 sides -> its 4 sides N / E / S / W
             out_a = math.atan2(hit[2][1] - float(pc['y']), hit[2][0] - float(pc['x']))
@@ -231,15 +241,19 @@ def place_reads(reads, od, arena, course, size, log=print):
         for c in CLASSES:
             fc['votes'][c] += probs.get(c, 0.0)
         fc['pts'].append(hit[2])
-    log('   rays: %(reads)d card reads, %(used)d placed on a piece face; skipped: %(weak)d unsure, '
-        '%(wall)d hit a wall first, %(none)d hit nothing, %(range)d range disagrees with the box size' % n)
+    log('   rays: %(reads)d card reads, %(used)d placed (%(wall)d of them at a wall); skipped: %(weak)d unsure, '
+        '%(none)d hit nothing, %(range)d range disagrees with the box size' % n)
     lines = []
-    for (pi, fj), fc in faces.items():
+    for key, fc in faces.items():
         cls = max(CLASSES, key=lambda c: fc['votes'][c])
         mx = float(np.mean([q[0] for q in fc['pts']]))
         my = float(np.mean([q[1] for q in fc['pts']]))
-        (mx, my), _ = snap_to_piece(mx, my, [course['obstacles'][pi]], 1.0)   # back onto the outline
-        lines.append({'cls': cls, 'w': fc['votes'][cls], 'n': len(fc['pts']), 'piece': pi + 1,
+        if key[0] == 'wall':
+            piece = 'W%d' % key[1]
+        else:
+            (mx, my), _ = snap_to_piece(mx, my, [course['obstacles'][key[0]]], 1.0)   # back onto the outline
+            piece = key[0] + 1
+        lines.append({'cls': cls, 'w': fc['votes'][cls], 'n': len(fc['pts']), 'piece': piece,
                       'xy': judges(mx, my, size)})
     # one card read across a corner of a piece: the same class on the same piece, this close = one line
     lines.sort(key=lambda l: -l['w'])
@@ -353,7 +367,7 @@ def main(run, bag_dir=None, use='hybrid'):
             log('   made answer_hybrid.csv: the car\'s %d lines, %d moved onto a face the rays found' % (len(car), moved))
             log('\n   rays lines (votes, reads, piece):')
             for l in lines[:12]:
-                log('     %-8s %4.0f, %4.0f   %.1f  %d  #%d' % (l['cls'], l['xy'][0], l['xy'][1], l['w'], l['n'],
+                log('     %-8s %4.0f, %4.0f   %.1f  %d  #%s' % (l['cls'], l['xy'][0], l['xy'][1], l['w'], l['n'],
                                                                l['piece']))
     else:
         log('   no bag found (~/bags/%s): no rays / hybrid files' % os.path.basename(run))
