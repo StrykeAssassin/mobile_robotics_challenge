@@ -9,6 +9,7 @@
 Useful switches:
   detector:=false   run without the YOLO node (e.g. obstacle tests only)
   mission:=false    everything except mission_manager (publish /sar/route yourself for tests)
+  run_minutes:=6    a mission of 6 minutes (any N >= 3): search until N-2 min, leave by N-1.5, stop at N
   test_mode:=true   short practice run: same code, but the search ends at 40 s, the exit is forced at
                     60 s and the car stops at 90 s after it first moves (the real run caps at 590 s)
   odom_guard:=false raw ZED odometry, no jump removal (the localizer node is then not started)
@@ -72,10 +73,20 @@ def _nodes(context):
     if LaunchConfiguration('test_mode').perform(context).lower() in ('true', '1', 'yes'):
         # practice run with a hard time cap (seconds from the first move): search, exit, stop
         over.update({'lanes_end': 30.0, 'ring_end': 40.0, 'forced_exit': 60.0, 'estop': 90.0})
-    elif LaunchConfiguration('slot_mode').perform(context).lower() in ('true', '1', 'yes'):
-        # 11 Dec: the 15-minute court slot: a real mission cut to 6 min (search until 4:30, leave by 5:00,
-        # stop at 6:00), so one run shows the search, the drift, the card reading and the exit
-        over.update({'lanes_end': 120.0, 'ring_end': 270.0, 'forced_exit': 300.0, 'estop': 360.0})
+    elif LaunchConfiguration('run_minutes').perform(context).strip() or \
+            LaunchConfiguration('slot_mode').perform(context).lower() in ('true', '1', 'yes'):
+        # 11 Dec: the court time is 15 min with the setup, so a run drives ~6 min. Search until 2 min before
+        # the end, leave 1:30 before it, stop at the end. Simulated (6 seeds x 4 corners, 6 min): leaving
+        # at 4:30 instead of 5:00 gave 13 exits of 24 instead of 9, and a higher score in every corner
+        # (SW 72 -> 84, SE 78 -> 80, NE 80 -> 83, NW 66 -> 71). slot_mode:=true = run_minutes:=6
+        rm = LaunchConfiguration('run_minutes').perform(context).strip() or '6'
+        end = 60.0 * float(rm)
+        if end < 180.0:
+            raise RuntimeError('run_minutes:=%s is too short (3 at least)' % rm)
+        over.update({'lanes_end': min(120.0, end - 120.0), 'ring_end': end - 120.0,
+                     'forced_exit': end - 90.0, 'estop': end})
+        print('[car.launch] RUN %s min: search until %.0f s, leave by %.0f s, stop at %.0f s'
+              % (rm, end - 120.0, end - 90.0, end))
     known = bool(prior)
     if corner == 'AUTO' and not known:
         print('[car.launch] start_corner:=auto needs the map (prior_map:=course): using SW')
@@ -201,7 +212,7 @@ def _extras(context):
     with open(os.path.join(sdir, 'launch_args.txt'), 'w') as f:
         for k in ('start_corner', 'detector', 'mission', 'manual', 'prior_map', 'course_file', 'bag', 'monitor',
                   'frames', 'frames_period', 'launch_zed', 'zed_profile', 'pixel_step', 'region_threads', 'detector_nice',
-                  'cards', 'people', 'exit_colour'):
+                  'cards', 'people', 'exit_colour', 'test_mode', 'slot_mode', 'run_minutes'):
             f.write('%s: %s\n' % (k, LaunchConfiguration(k).perform(context)))
     repo = os.path.expanduser('~/mobile_robotics_challenge')
     try:
@@ -239,7 +250,9 @@ def generate_launch_description():
                               description='remove ZED tracking jumps (localizer node); false = raw ZED odometry'),
         DeclareLaunchArgument('test_mode', default_value='false', description='short run: car stops 90 s after it first moves'),
         DeclareLaunchArgument('slot_mode', default_value='false',
-                              description='6 min mission: search to 4:30, exit by 5:00, car stops at 6:00'),
+                              description='6 min mission (= run_minutes:=6): search to 4:00, exit by 4:30, stop at 6:00'),
+        DeclareLaunchArgument('run_minutes', default_value='',
+                              description='mission of N minutes: search until N-2, exit by N-1.5, stop at N'),
         DeclareLaunchArgument('bag', default_value='true', description='record a small rosbag of the run'),
         DeclareLaunchArgument('monitor', default_value='true',
                               description='log the Jetson load every second to ~/run_logs/<run>/jetson.csv'),
