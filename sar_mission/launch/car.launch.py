@@ -9,6 +9,7 @@
 Useful switches:
   detector:=false   run without the YOLO node (e.g. obstacle tests only)
   mission:=false    everything except mission_manager (publish /sar/route yourself for tests)
+  exit_colour:=red  always leave by this zone (start / yellow / blue / green / red), whatever the stars say
   run_minutes:=6    a mission of 6 minutes (any N >= 3): search until N-2 min, leave by N-1.5, stop at N
   test_mode:=true   short practice run: same code, but the search ends at 40 s, the exit is forced at
                     60 s and the car stops at 90 s after it first moves (the real run caps at 590 s)
@@ -114,6 +115,7 @@ def _nodes(context):
         if ex not in ('start', 'yellow', 'blue', 'green', 'red'):
             raise RuntimeError('exit_colour:=%s: use start, yellow, blue, green or red' % ex)
         over['no_colour_exit'] = ex          # used when no SAFE card gave a star colour
+        over['exit_force'] = ex              # 11 Dec: and it wins over the stars: always this exit
     print('[car.launch] MODE: cards %s, people %s%s' % ('ON the course' if cards else 'NONE (driving rehearsal)',
                                                       'ON the court' if people else 'none',
                                                       ', exit %s' % ex if ex else ''))
@@ -269,8 +271,8 @@ def generate_launch_description():
         DeclareLaunchArgument('people', default_value='false',
                               description='people on the court (config/modes/people.yaml, no map_diff)'),
         DeclareLaunchArgument('exit_colour', default_value='',
-                              description='exit when no SAFE card gives a star colour: start, yellow, blue, green, red '
-                                          '(empty = car.yaml no_colour_exit, start)'),
+                              description='always leave by this zone (start, yellow, blue, green, red), whatever the '
+                                          'stars say (empty = the stars decide, else car.yaml no_colour_exit)'),
         DeclareLaunchArgument('detector_nice', default_value='10',
                               description='card detector CPU priority: nice value (0 = normal, 10 = after the '
                                           'depth scan / localizer / driver)'),

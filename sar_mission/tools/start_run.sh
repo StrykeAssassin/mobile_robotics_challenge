@@ -37,6 +37,10 @@ if ! has manual "$@"; then
   if ! has people "$@"; then
     EXTRA+=("people:=$(yn "People on the court?" "${PEOPLE:-}")")
   fi
+  # 11 Dec: EXIT=red (or exit_colour:=red) with cards on: always leave by that zone
+  if [ "$CARDS_ON" = "true" ] && [ -n "${EXIT:-}" ] && ! has exit_colour "$@"; then
+    EXTRA+=("exit_colour:=$(echo "$EXIT" | tr '[:upper:]' '[:lower:]' | tr -d ' ')")
+  fi
   if [ "$CARDS_ON" = "false" ] && ! has exit_colour "$@"; then
     E="${EXIT:-}"
     while true; do
