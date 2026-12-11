@@ -96,7 +96,10 @@ def _nodes(context):
         # 90 s before the stop, search until 120 s before it. Uses this computer's clock: check it below
         import datetime as _dt
         try:
-            hh, mm = [int(v) for v in ea.replace('.', ':').replace('h', ':').split(':')[:2]]
+            t = ea.lower().rstrip('h').replace('.', ':').replace('h', ':')
+            if ':' not in t and t.isdigit() and len(t) in (3, 4):      # 1330 / 1330H
+                t = t[:-2] + ':' + t[-2:]
+            hh, mm = [int(v) for v in t.split(':')[:2]]
         except ValueError:
             raise RuntimeError('end_at:=%s: give the time as HH:MM, e.g. end_at:=13:30' % ea)
         nowdt = _dt.datetime.now()
