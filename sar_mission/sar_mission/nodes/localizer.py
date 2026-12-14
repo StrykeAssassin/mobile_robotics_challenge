@@ -202,9 +202,8 @@ class Localizer(Node):
         if self.enabled:
             self.loc.predict(raw, msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec)
             pose = self.loc.corrected(raw)
-            C = self.loc.C
         else:
-            pose, C = raw, Pose2D(0.0, 0.0, 0.0)
+            pose = raw
         out = Odometry()
         out.header.stamp = msg.header.stamp
         out.header.frame_id = self.map_frame

@@ -118,10 +118,6 @@ def now_sec(node):
     return node.get_clock().now().nanoseconds * 1e-9
 
 
-def stamp_sec(header):
-    return header.stamp.sec + header.stamp.nanosec * 1e-9
-
-
 def pose_from_odom(msg):
     p = msg.pose.pose.position
     q = msg.pose.pose.orientation

@@ -41,7 +41,7 @@ import os
 
 import numpy as np
 
-from .card_matcher import CLASSES, STAR_COLOURS, CardMatcher, parse_ref_name
+from .card_matcher import CLASSES, CardMatcher, parse_ref_name
 
 TPL_W, TPL_H, MARGIN = 48, 64, 5
 SCALES = (0.92, 1.0, 1.08)
