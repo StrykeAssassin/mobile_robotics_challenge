@@ -1,8 +1,6 @@
 """12-card rules: revisit from an untried direction, search until all cards, one recheck below good_conf."""
 import math
 
-import numpy as np
-
 from sar_mission.core import waypoints as W
 from sar_mission.core.geometry import ArenaFrame, Pose2D, start_pose_from_corner
 from sar_mission.core.mission import EXIT, INSPECT, LANES, MOPUP, RING, MissionLogic, MissionParams

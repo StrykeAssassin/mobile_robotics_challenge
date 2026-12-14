@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from sar_mission.core.course import course_prior, load_course  # noqa: E402
 from sar_mission.core.geometry import ArenaFrame, Pose2D  # noqa: E402
-from sar_mission.core.localizer import MapLocalizer, compose, relative  # noqa: E402
+from sar_mission.core.localizer import MapLocalizer, compose  # noqa: E402
 from sar_mission.core.zone_landmarks import ZoneOutlines  # noqa: E402
 
 COURSE = os.path.join(os.path.dirname(__file__), '..', 'config', 'course_squash.yaml')
