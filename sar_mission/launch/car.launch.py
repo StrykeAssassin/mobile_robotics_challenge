@@ -9,9 +9,6 @@
 Useful switches:
   detector:=false   run without the YOLO node (e.g. obstacle tests only)
   mission:=false    everything except mission_manager (publish /sar/route yourself for tests)
-  end_at:=13:30     the run is over by this clock time (stops 30 s before; timers fitted at the first move)
-  exit_colour:=red  always leave by this zone (start / yellow / blue / green / red), whatever the stars say
-  run_minutes:=6    a mission of 6 minutes (any N >= 3): search until N-2 min, leave by N-1.5, stop at N
   test_mode:=true   short practice run: same code, but the search ends at 40 s, the exit is forced at
                     60 s and the car stops at 90 s after it first moves (the real run caps at 590 s)
   odom_guard:=false raw ZED odometry, no jump removal (the localizer node is then not started)
@@ -75,43 +72,6 @@ def _nodes(context):
     if LaunchConfiguration('test_mode').perform(context).lower() in ('true', '1', 'yes'):
         # practice run with a hard time cap (seconds from the first move): search, exit, stop
         over.update({'lanes_end': 30.0, 'ring_end': 40.0, 'forced_exit': 60.0, 'estop': 90.0})
-    elif LaunchConfiguration('run_minutes').perform(context).strip() or \
-            LaunchConfiguration('slot_mode').perform(context).lower() in ('true', '1', 'yes'):
-        # 11 Dec: the court time is 15 min with the setup, so a run drives ~6 min. Search until 2 min before
-        # the end, leave 1:30 before it, stop at the end. Simulated (6 seeds x 4 corners, 6 min): leaving
-        # at 4:30 instead of 5:00 gave 13 exits of 24 instead of 9, and a higher score in every corner
-        # (SW 72 -> 84, SE 78 -> 80, NE 80 -> 83, NW 66 -> 71). slot_mode:=true = run_minutes:=6
-        rm = LaunchConfiguration('run_minutes').perform(context).strip() or '6'
-        end = 60.0 * float(rm)
-        if end < 180.0:
-            raise RuntimeError('run_minutes:=%s is too short (3 at least)' % rm)
-        over.update({'lanes_end': min(120.0, end - 120.0), 'ring_end': end - 120.0,
-                     'forced_exit': end - 90.0, 'estop': end})
-        print('[car.launch] RUN %s min: search until %.0f s, leave by %.0f s, stop at %.0f s'
-              % (rm, end - 120.0, end - 90.0, end))
-    ea = LaunchConfiguration('end_at').perform(context).strip()
-    if ea:
-        # 11 Dec: end_at:=13:30: the car must be in the exit zone and stopped by this clock time. The timers
-        # are fitted when the car first moves (mission_manager): stop end_margin (30 s) before it, leave
-        # 90 s before the stop, search until 120 s before it. Uses this computer's clock: check it below
-        import datetime as _dt
-        try:
-            t = ea.lower().rstrip('h').replace('.', ':').replace('h', ':')
-            if ':' not in t and t.isdigit() and len(t) in (3, 4):      # 1330 / 1330H
-                t = t[:-2] + ':' + t[-2:]
-            hh, mm = [int(v) for v in t.split(':')[:2]]
-        except ValueError:
-            raise RuntimeError('end_at:=%s: give the time as HH:MM, e.g. end_at:=13:30' % ea)
-        nowdt = _dt.datetime.now()
-        end = nowdt.replace(hour=hh, minute=mm, second=0, microsecond=0)
-        left = (end - nowdt).total_seconds()
-        if left < 240.0:
-            raise RuntimeError('end_at:=%s is only %.0f s from now (this computer says %s): at least 4 min'
-                               % (ea, left, nowdt.strftime('%H:%M:%S')))
-        over['end_at'] = float(end.timestamp())
-        print('[car.launch] END AT %s: this computer\'s clock says %s (CHECK it against your watch), %.0f min left; '
-              'the car stops at %s' % (end.strftime('%H:%M'), nowdt.strftime('%H:%M:%S'), left / 60.0,
-                                       (end - _dt.timedelta(seconds=30)).strftime('%H:%M:%S')))
     known = bool(prior)
     if corner == 'AUTO' and not known:
         print('[car.launch] start_corner:=auto needs the map (prior_map:=course): using SW')
@@ -134,15 +94,8 @@ def _nodes(context):
         modes.append(os.path.join(share, 'config', 'modes', 'no_cards.yaml'))
     if people:
         modes.append(os.path.join(share, 'config', 'modes', 'people.yaml'))
-    ex = LaunchConfiguration('exit_colour').perform(context).strip().lower()
-    if ex:
-        if ex not in ('start', 'yellow', 'blue', 'green', 'red'):
-            raise RuntimeError('exit_colour:=%s: use start, yellow, blue, green or red' % ex)
-        over['no_colour_exit'] = ex          # used when no SAFE card gave a star colour
-        over['exit_force'] = ex              # 11 Dec: and it wins over the stars: always this exit
-    print('[car.launch] MODE: cards %s, people %s%s' % ('ON the course' if cards else 'NONE (driving rehearsal)',
-                                                      'ON the court' if people else 'none',
-                                                      ', exit %s' % ex if ex else ''))
+    print('[car.launch] MODE: cards %s, people %s' % ('ON the course' if cards else 'NONE (driving rehearsal)',
+                                                      'ON the court' if people else 'none'))
     base = [params] + modes
     p = base + [over]
     det = LaunchConfiguration('detector').perform(context).lower() in ('true', '1', 'yes')
@@ -238,7 +191,7 @@ def _extras(context):
     with open(os.path.join(sdir, 'launch_args.txt'), 'w') as f:
         for k in ('start_corner', 'detector', 'mission', 'manual', 'prior_map', 'course_file', 'bag', 'monitor',
                   'frames', 'frames_period', 'launch_zed', 'zed_profile', 'pixel_step', 'region_threads', 'detector_nice',
-                  'cards', 'people', 'exit_colour', 'test_mode', 'slot_mode', 'run_minutes', 'end_at'):
+                  'cards', 'people', 'test_mode'):
             f.write('%s: %s\n' % (k, LaunchConfiguration(k).perform(context)))
     repo = os.path.expanduser('~/mobile_robotics_challenge')
     try:
@@ -275,12 +228,6 @@ def generate_launch_description():
         DeclareLaunchArgument('odom_guard', default_value='true',
                               description='remove ZED tracking jumps (localizer node); false = raw ZED odometry'),
         DeclareLaunchArgument('test_mode', default_value='false', description='short run: car stops 90 s after it first moves'),
-        DeclareLaunchArgument('slot_mode', default_value='false',
-                              description='6 min mission (= run_minutes:=6): search to 4:00, exit by 4:30, stop at 6:00'),
-        DeclareLaunchArgument('end_at', default_value='',
-                              description='clock time HH:MM the run must be over by (stops 30 s before it)'),
-        DeclareLaunchArgument('run_minutes', default_value='',
-                              description='mission of N minutes: search until N-2, exit by N-1.5, stop at N'),
         DeclareLaunchArgument('bag', default_value='true', description='record a small rosbag of the run'),
         DeclareLaunchArgument('monitor', default_value='true',
                               description='log the Jetson load every second to ~/run_logs/<run>/jetson.csv'),
@@ -296,9 +243,6 @@ def generate_launch_description():
                               description='cards on the course; false = driving rehearsal (config/modes/no_cards.yaml)'),
         DeclareLaunchArgument('people', default_value='false',
                               description='people on the court (config/modes/people.yaml, no map_diff)'),
-        DeclareLaunchArgument('exit_colour', default_value='',
-                              description='always leave by this zone (start, yellow, blue, green, red), whatever the '
-                                          'stars say (empty = the stars decide, else car.yaml no_colour_exit)'),
         DeclareLaunchArgument('detector_nice', default_value='10',
                               description='card detector CPU priority: nice value (0 = normal, 10 = after the '
                                           'depth scan / localizer / driver)'),

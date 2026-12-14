@@ -45,9 +45,6 @@ class MissionParams(object):
         # no star colour known when it is time to leave: 'start' = drive back to the start zone,
         # 'nearest' = the nearest exit zone (before 6 Dec), or a zone colour (rehearsals with no cards)
         self.no_colour_exit = 'start'
-        # 11 Dec: exit_colour:= on the command line: always leave by this zone ('start' = the start zone),
-        # whatever the SAFE cards' stars say. '' = the stars decide (no_colour_exit when none is found)
-        self.exit_force = ''
         self.inspect_max_dist = 5.0
         self.inspect_cap = 35.0
         self.inspect_budget = 420.0
@@ -152,16 +149,6 @@ class MissionLogic(object):
 
     def elapsed(self, now):
         return 0.0 if self.t_start is None else now - self.t_start
-
-    def retime(self, end, whole_search=True):
-        """11 Dec: the run must be over at a clock time. `end` = seconds from the first move to the stop:
-        search until end - 120, leave by end - 90, stop at end (as run_minutes:=N)."""
-        p = self.p
-        p.estop = max(end, 30.0)
-        p.forced_exit = max(p.estop - 90.0, 10.0)
-        p.ring_end = max(p.estop - 120.0, 5.0)
-        p.lanes_end = p.ring_end if whole_search else min(p.lanes_end, p.ring_end)
-        return p.ring_end, p.forced_exit, p.estop
 
     def _set_state(self, now, state, route, idx=0):
         self.log(now, '%s -> %s' % (self.state, state))
@@ -293,9 +280,10 @@ class MissionLogic(object):
             # refresh the gate if a better estimate arrived (colour decided, or the mat seen again:
             # a fresh sighting removes the odometry drift accumulated since it was first seen)
             allowed = sorted(c for c in ((exit_info or {}).get('allowed') or []) if c != self.start_gate)
-            if self.exit_colour is None or (not p.exit_force and (
-                    (exit_info and exit_info.get('colour') and exit_info['colour'] != self.exit_colour
-                     and not allowed) or (allowed and allowed != getattr(self, 'exit_allowed', None)))):
+            if self.exit_colour is None or (exit_info and exit_info.get('colour')
+                                            and exit_info['colour'] != self.exit_colour
+                                            and not allowed) or \
+                    (allowed and allowed != getattr(self, 'exit_allowed', None)):
                 self._choose_gate(now, pose, exit_info, mats)
             elif self.exit_colour in mats:
                 mx, my = mats[self.exit_colour]
@@ -585,27 +573,14 @@ class MissionLogic(object):
         allowed = sorted(c for c in ((exit_info or {}).get('allowed') or []) if c != self.start_gate)
         self.exit_allowed = allowed
         options = []
-        forced = str(self.p.exit_force or '').strip().lower()
-        if forced and forced in ('start', self.start_gate):
-            # the start zone is not in gates_arena (taken out at the start): its own position
-            forced = self.start_gate or 'start'
-            fxy = (self.arena.to_odom(*self.start_xy_arena), 'the start zone')
-        else:
-            fxy = self._gate_xy(forced, mats) if forced in self.gates_arena else (None, '')
-        if fxy[0] is not None:
-            options = [(0.0, forced, fxy[0], fxy[1])]
-        else:
-            for c in allowed:
-                xy, src = self._gate_xy(c, mats)
-                if xy is not None:
-                    options.append((math.hypot(xy[0] - pose.x, xy[1] - pose.y), c, xy, src))
+        for c in allowed:
+            xy, src = self._gate_xy(c, mats)
+            if xy is not None:
+                options.append((math.hypot(xy[0] - pose.x, xy[1] - pose.y), c, xy, src))
         if options:
             options.sort()
             _, colour, (gx, gy), src = options[0]
-            if fxy[0] is not None:
-                how = 'given on the command line (exit_colour:=%s), %s' % (self.p.exit_force, src)
-            else:
-                how = 'nearest allowed exit (stars: %s), %s' % ('/'.join(allowed), src)
+            how = 'nearest allowed exit (stars: %s), %s' % ('/'.join(allowed), src)
         elif exit_info and exit_info.get('colour'):
             colour, how = exit_info['colour'], 'sign read'
         elif exit_info and exit_info.get('votes'):

@@ -141,7 +141,7 @@ def settings_of(run_dir):
     try:
         for line in open(os.path.join(sdir, 'launch_args.txt')):
             k, _, v = line.partition(':')
-            if k.strip() in ('zed_profile', 'detector', 'start_corner', 'cards', 'people', 'exit_colour',
+            if k.strip() in ('zed_profile', 'detector', 'start_corner', 'cards', 'people',
                              'region_threads', 'detector_nice') or (k.strip() == 'pixel_step' and v.strip()):
                 out[k.strip()] = v.strip()
     except OSError:
