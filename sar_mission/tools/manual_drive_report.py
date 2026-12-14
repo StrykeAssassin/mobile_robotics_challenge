@@ -278,7 +278,6 @@ def section_motion(od):
     # speed: steady forward stretches
     spd = [med(v[i0:i1 + 1]) for i0, i1 in _steady(v, t, 1.5, 0.06) if med(v[i0:i1 + 1]) > 0.1]
     if spd:
-        lv = sorted(set(round(x / 0.05) * 0.05 for x in spd))
         print('   steady speeds (1.5 s or more): ' + ', '.join('%.2f' % x for x in sorted(spd)) + ' m/s')
     else:
         print('   no steady stretch of 1.5 s')
